@@ -1,0 +1,9 @@
+third_party/
+__pycache__/
+*.pyc
+results/logs/*
+!results/logs/.gitkeep
+results/raw/*
+!results/raw/.gitkeep
+results/plots/*
+!results/plots/.gitkeep
