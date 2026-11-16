@@ -1,0 +1,344 @@
+% DSec content module for the supplied 16:10 CUDA Beamer project.
+% Main document: \input{doc/dsec}
+% Requires the existing sty-cuda/cuda, setting-slides and
+% setting-dynamic-reasoning already loaded in the user's main file.
+% 24 frames: independent DSec cover + 23 content frames, with all 13 figures.
+% All appearance settings below are local. No frame counter is reset.
+
+\section[DSec]{DeepSeek Elastic Compute (DSec)}
+
+\begingroup
+\DynamicReasoningStyle
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.35}
+\newcommand{\DSecKey}[1]{\textcolor{CUHKdark}{\textbf{#1}}}
+\newsavebox{\DSecLayoutBox}
+\newcommand{\DSecPlace}[4]{%
+  \sbox{\DSecLayoutBox}{\begin{minipage}[t]{#3cm}\raggedright #4\end{minipage}}%
+  \begin{textblock*}{#3cm}(#1cm,#2cm)\usebox{\DSecLayoutBox}\end{textblock*}%
+}
+\newcommand{\DSecPlotAt}[4]{\DSecPlace{#2}{#3}{#4}{\includegraphics[width=\linewidth]{assets/dsec/figure-#1.pdf}}}
+\newcommand{\DSecMetricAt}[5]{\DSecPlace{#1}{#2}{#3}{{\huge\bfseries\color{CUHKdark}#4\par}\vspace{0.16cm}#5\par}}
+\newcommand{\DSecTakeaway}[1]{\DSecPlace{1.2}{8.12}{13.6}{\color{CUHKdark}#1}}
+\newcommand{\DSecPaperSource}[1]{\DSecPlace{1.2}{9.05}{13.6}{\fontsize{7}{8}\selectfont\color{black!65}#1}}
+
+
+% Reuse the supplied cover layout, without changing the group's metadata.
+\begingroup
+\def\inserttitle{DeepSeek Elastic Compute\\(DSec)}
+\def\insertauthor{A Sandbox Infrastructure for Effective\\Agentic Training at Scale\\[0.35cm]Paper by Huang et al., DeepSeek-AI}
+\def\insertdate{arXiv:2609.22978v1\quad September 2026}
+\usebackgroundtemplate{%
+  \tikz[overlay,remember picture]\node[opacity=1,at=(current page.center)]
+    {\includegraphics[height=\paperheight]{2021-beamer-1/figs/background-1610.pdf}};
+}
+\begin{frame}
+  \titlepage
+\end{frame}
+\endgroup
+
+\begin{frame}[t]{One rollout, many stateful tool calls}
+
+\DSecPlace{1.2}{1.65}{13.6}{\large Read code\quad$\longrightarrow$\quad Edit a file\quad$\longrightarrow$\quad Run tests}
+\DSecPlace{1.2}{2.3}{13.6}{\color{black!65}Observe the result, generate the next action, and repeat.}
+\DSecPlace{1.2}{3.5}{6.55}{\DSecKey{The sandbox keeps}}
+\DSecPlace{8.25}{3.5}{6.55}{\DSecKey{The RL framework}}
+\DSecPlace{1.2}{4.15}{6.55}{Edited files and installed dependencies}
+\DSecPlace{8.25}{4.15}{6.55}{Collects trajectories}
+\DSecPlace{1.2}{5.35}{6.55}{Background services and execution state}
+\DSecPlace{8.25}{5.35}{6.55}{Computes rewards}
+\DSecPlace{8.25}{6.35}{6.55}{Updates the model}
+\DSecTakeaway{The environment stays alive while the CPU waits.}
+\DSecPaperSource{Paper \S1. Coding-agent example illustrates the rollout and training loop.}
+
+\end{frame}
+
+\begin{frame}[t]{The scale changes the problem}
+
+\DSecMetricAt{1.2}{1.95}{4.2}{$\sim$160}{CPU nodes}
+\DSecMetricAt{5.9}{1.95}{4.2}{30,000}{CPU cores}
+\DSecMetricAt{10.6}{1.95}{4.2}{$\sim$250 TB}{DRAM}
+\DSecPlace{1.2}{3.8}{13.6}{\color{black!25}\hrule height0.3pt}
+\DSecMetricAt{1.2}{4.65}{4.2}{$\sim$3 million}{sandboxes per day}
+\DSecMetricAt{5.9}{4.65}{4.2}{$>$380,000}{concurrent sandboxes}
+\DSecMetricAt{10.6}{4.65}{4.2}{$>$5,000}{creations per second}
+\DSecTakeaway{A shared bottleneck can delay the whole training batch.}
+\DSecPaperSource{Paper \S2.4. Reported scale for one production unit.}
+
+\end{frame}
+
+\begin{frame}[t]{Different tasks need different sandboxes}
+
+\DSecPlace{1.2}{1.65}{13.6}{
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{1.8cm}>{\raggedright\arraybackslash}p{3.45cm}>{\raggedright\arraybackslash}p{3.15cm}>{\raggedright\arraybackslash}X@{}}
+\toprule \DSecKey{Backend}&\DSecKey{Typical work}&\DSecKey{Boundary}&\DSecKey{Cost / benefit}\\\midrule
+FnCall&Short, stateless code; GPU kernels&Reusable containers&Low per-call overhead\\[8pt]
+Container&Coding agents and tool use&Shared Linux kernel&Fast startup, high density\\[8pt]
+MicroVM&Security-sensitive tasks&Separate guest kernel&Stronger isolation\\[8pt]
+Full VM&Android, GUI, graphics&Complete OS&Full functionality; highest overhead\\\bottomrule
+\end{tabularx}}
+\DSecPlace{1.2}{7.75}{13.6}{Container and FnCall run inside QEMU/libvirt VMs.\par The VM adds an isolation boundary.}
+\DSecPaperSource{Paper Table 1, \S\S2.2 and 3.3. Simplified qualitative comparison.}
+
+\end{frame}
+
+\begin{frame}[t]{A request through DSec}
+
+\DSecPlotAt{1}{1.2}{1.65}{10.1}
+\DSecPlace{11.85}{1.9}{2.95}{\DSecKey{Placement}\par\vspace{0.18cm}Cluster health and load}
+\DSecPlace{11.85}{3.7}{2.95}{\DSecKey{Admission}\par\vspace{0.18cm}Edge checks local capacity}
+\DSecPlace{11.85}{5.5}{2.95}{\DSecKey{Execution}\par\vspace{0.18cm}Aether and Chronus}
+\DSecPaperSource{Paper Figure 1, \S\S3.1--3.3. FnCall follows a separate execution path.}
+
+\end{frame}
+
+\begin{frame}[t]{Creation arrives in large bursts}
+
+\DSecPlotAt{2}{1.2}{2.0}{9.3}
+\DSecMetricAt{11.1}{2.15}{3.7}{2,528}{Median container-task batch}
+\DSecMetricAt{11.1}{4.5}{3.7}{32,000}{Largest production jobs}
+\DSecTakeaway{Setup cost grows with the number of sandboxes in the burst.}
+\DSecPaperSource{Paper Figure 2, \S4.1. One production week in early 2026.}
+
+\end{frame}
+
+\begin{frame}[t]{CPU activity stops; state remains}
+
+\DSecPlotAt{3}{2.65}{1.65}{10.7}
+\DSecTakeaway{Idle CPU does not imply a cheap sandbox.}
+\DSecPaperSource{Paper Figure 3. A representative execution, not an aggregate workload average.}
+
+\end{frame}
+
+\begin{frame}[t]{Environments change independently}
+
+\DSecPlace{1.2}{1.65}{13.6}{
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.05cm}*{4}{>{\raggedleft\arraybackslash}X}@{}}
+\toprule &\DSecKey{Base images}&\DSecKey{Workspaces}&\DSecKey{Snapshots}&\DSecKey{Size}\\\midrule
+Container&11,266&102,171&--&82.8 TB\\[6pt]
+MicroVM&2&53,590&4,889&50.9 TB\\\bottomrule
+\end{tabularx}}
+\DSecPlace{1.2}{4.6}{4.2}{\DSecKey{Base image}}
+\DSecPlace{5.9}{4.6}{4.2}{\DSecKey{Workspace}}
+\DSecPlace{10.6}{4.6}{4.2}{\DSecKey{Toolkit}}
+\DSecPlace{1.2}{5.25}{4.2}{OS and shared dependencies}
+\DSecPlace{5.9}{5.25}{4.2}{Repository and task dependencies}
+\DSecPlace{10.6}{5.25}{4.2}{Harness and agent tools}
+\DSecTakeaway{A toolkit update should not rebuild every environment.}
+\DSecPaperSource{Paper Table 2 and \S4.2. Artifacts active in one production week; 103 toolkits in use.}
+
+\end{frame}
+
+\begin{frame}[t]{Most requested CPU capacity stays idle}
+
+\DSecPlotAt{5}{1.2}{2.0}{9.3}
+\DSecMetricAt{11.1}{2.25}{3.7}{$\sim$90\%}{of sandboxes use at most 5\% of requested CPU on average}
+\DSecTakeaway{CPU overcommit needs memory management and interference control.}
+\DSecPaperSource{Paper Figure 5, \S4.3. CPU and memory use normalized by requested resources.}
+
+\end{frame}
+
+\begin{frame}[t]{Density meets long sandbox lifetimes}
+
+\DSecPlace{1.2}{1.65}{6.55}{\DSecKey{Live sandboxes on one node}}
+\DSecPlace{8.25}{1.65}{6.55}{\DSecKey{Sandbox lifetime}}
+\DSecPlotAt{6}{1.2}{2.35}{6.55}
+\DSecPlotAt{7}{8.25}{2.35}{6.55}
+\DSecPlace{1.2}{6.0}{6.55}{\small Sample peaks: 1,048 containers / 524 microVMs\par\vspace{0.15cm}Other runs reached 3,200 / 800.}
+\DSecPlace{8.25}{6.0}{6.55}{\small Median: 17.4 / 15.5 minutes\par\vspace{0.15cm}The 99th percentile exceeds three hours.}
+\DSecTakeaway{Long lifetimes amplify the cost of retained memory.}
+\DSecPaperSource{Paper Figures 6 and 7, \S4.3. Container / microVM order throughout.}
+
+\end{frame}
+
+\begin{frame}[t]{Most image bytes are never used}
+
+\DSecPlace{1.2}{1.65}{7.3}{\DSecKey{Image reuse within a task}}
+\DSecPlace{9.1}{1.65}{5.7}{\DSecKey{File data accessed at runtime}}
+\DSecPlotAt{8}{1.2}{2.35}{7.3}
+\DSecPlace{9.1}{2.35}{5.7}{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xrr@{}}\toprule
+Image&Size&Accessed\\\midrule
+C++&4.9 GB&8.7\%\\[4pt]
+Go&4.1 GB&13.3\%\\[4pt]
+Java&12.1 GB&9.2\%\\[4pt]
+JavaScript&9.6 GB&4.2\%\\[4pt]
+Python&6.0 GB&6.0\%\\\bottomrule
+\end{tabularx}}
+\DSecPlace{1.2}{6.3}{7.3}{Median fanout: 3 for containers, 1 for microVMs}
+\DSecTakeaway{On-demand loading avoids transferring unused image data.}
+\DSecPaperSource{Paper Figure 8 and Table 3, \S4.4. Active artifacts exceed 130 TB.}
+
+\end{frame}
+
+\begin{frame}[t]{The mechanisms follow the workload}
+
+\DSecPlotAt{9}{1.65}{1.55}{12.7}
+\DSecPaperSource{Paper Figure 9, \S5. LS: latency-sensitive. BE: best-effort.}
+
+\end{frame}
+
+\begin{frame}[t]{Compose the environment at startup}
+
+\DSecPlotAt{4}{1.2}{1.65}{13.6}
+\DSecPlace{1.2}{6.9}{8.75}{OverlayFS merges the read-only layers.\par\vspace{0.18cm}A writable upper layer keeps each sandbox's edits.}
+\DSecPlace{10.55}{6.9}{4.25}{\Large $\mathcal{O}(kN)\;\longrightarrow\;\mathcal{O}(k)$\par\vspace{0.18cm}\small $k$ toolkits, $N$ workspaces}
+\DSecPaperSource{Paper Figure 4, \S\S5.1 and 7. Dynamic lower-layer insertion requires about 30 lines in dockerd.}
+
+\end{frame}
+
+\begin{frame}[t]{Mount the layer instead of extracting it}
+
+\DSecPlace{1.2}{1.65}{13.6}{
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.35cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule &\DSecKey{tar.gz archive}&\DSecKey{EROFS layer}\\\midrule
+Access&Sequential decompression&Random access to file blocks\\[8pt]
+Startup&Extract files per sandbox&Mount a read-only filesystem\\[8pt]
+Composition&Copy into the environment&Add an OverlayFS lower layer\\\bottomrule
+\end{tabularx}}
+\DSecPlace{1.2}{5.8}{6.55}{\DSecKey{Container}}
+\DSecPlace{8.25}{5.8}{6.55}{\DSecKey{MicroVM}}
+\DSecPlace{1.2}{6.45}{6.55}{dockerd inserts the requested layers.\par\vspace{0.18cm}Local upper layer absorbs writes.}
+\DSecPlace{8.25}{6.45}{6.55}{EROFS devices enter the guest.\par\vspace{0.18cm}The upper layer is ext4-backed.}
+\DSecPaperSource{Paper \S5.1. MicroVM writable ext4 disks use a separate OverlayBD path (\S5.3).}
+
+\end{frame}
+
+\begin{frame}[t]{Two sources of microVM memory waste}
+
+\DSecPlace{1.2}{1.65}{6.55}{\DSecKey{Duplicate page caches}}
+\DSecPlace{8.25}{1.65}{6.55}{\DSecKey{Cold pages retained in guests}}
+\DSecPlace{1.2}{2.35}{6.55}{One host copy plus one per guest}
+\DSecPlace{8.25}{2.35}{6.55}{Little guest pressure to reclaim cache}
+\DSecPlace{1.2}{3.45}{6.55}{\DSecKey{virtio-pmem + DAX}}
+\DSecPlace{8.25}{3.45}{6.55}{\DSecKey{DAMON + free-page reporting}}
+\DSecPlace{1.2}{4.15}{6.55}{Guests map shared host-backed pages.}
+\DSecPlace{8.25}{4.15}{6.55}{Reclaim cold pages, then release host RAM.}
+\DSecPlace{1.2}{5.45}{6.55}{\small Read-only base images and toolkits}
+\DSecPlace{8.25}{5.45}{6.55}{\small Larger writable disks}
+\DSecPlace{1.2}{7.35}{13.6}{\small DAX metadata uses $64/4096=1/64$ of device capacity.\par\vspace{0.12cm}A 128 GB device needs 2 GB of metadata, in addition to cold-access work.}
+\DSecPaperSource{Paper \S5.2. Free-page reporting uses virtio-balloon.}
+
+\end{frame}
+
+\begin{frame}[t]{CPU priority is not enough}
+
+\DSecPlace{1.2}{1.65}{13.6}{
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{4.15cm}>{\raggedright\arraybackslash}X@{}}
+\toprule \DSecKey{Mechanism}&\DSecKey{Controls}&\DSecKey{Effect}\\\midrule
+SCHED\_IDLE&Priority on a logical CPU&Runnable LS work takes priority over BE work\\[14pt]
+Core scheduling&Co-execution on a physical core&Unrelated BE work cannot run on the LS task's SMT sibling\\\bottomrule
+\end{tabularx}}
+\DSecPlace{1.2}{6.2}{13.6}{Two logical CPUs can still share the same execution resources.}
+\DSecTakeaway{Priority and core scheduling protect different sharing boundaries.}
+\DSecPaperSource{Paper \S5.2. LS: latency-sensitive. BE: best-effort.}
+
+\end{frame}
+
+\begin{frame}[t]{Keep writes local and fetch reads on demand}
+
+\DSecPlace{1.2}{1.65}{13.6}{
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.15cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule &\DSecKey{Container}&\DSecKey{MicroVM writable disk}\\\midrule
+Format&Multi-device EROFS&OverlayBD + ublk\\[9pt]
+Metadata&Prefetched locally&Embedded in the ext4 image\\[9pt]
+Read path&3FS on demand; kernel readahead&256 KiB chunks; a local cache retains data\\[9pt]
+Write path&Local OverlayFS upper layer&Local writable blocks\\\bottomrule
+\end{tabularx}}
+\DSecPlace{1.2}{7.1}{13.6}{3FS favors large I/O over small random requests.\par\vspace{0.15cm}MicroVM base images and toolkits still use read-only EROFS.}
+\DSecPaperSource{Paper \S5.3. Docker-in-microVM requires a separate ext4-backed Docker data directory.}
+
+\end{frame}
+
+\begin{frame}[t]{The rollout outlives the GPU training job}
+
+\DSecPlace{1.2}{1.65}{6.55}{\DSecKey{GPU training pool}}
+\DSecPlace{8.25}{1.65}{6.55}{\DSecKey{DSec}}
+\DSecPlace{1.2}{2.35}{6.55}{Model serving and policy updates\par\vspace{0.2cm}Jobs may be preempted.}
+\DSecPlace{8.25}{2.35}{6.55}{Worker container controls the rollout.\par Agent sandbox hosts scaffold and tools.\par\vspace{0.2cm}Together they retain rollout state.}
+\DSecPlace{1.2}{4.65}{13.6}{\color{black!25}\hrule height0.3pt}
+\DSecPlace{1.2}{5.25}{13.6}{
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.15cm}>{\raggedright\arraybackslash}X@{}}
+\DSecKey{Container}&Freeze processes and reclaim memory\\[10pt]
+\DSecKey{MicroVM}&Snapshot state and stop Firecracker\\[10pt]
+\DSecKey{Resume}&Reconnect the training job; new requests resume the sandbox
+\end{tabularx}}
+\DSecPaperSource{Paper \S\S6.2--6.3. Rollout separation introduced with DeepSeek-V4.1.}
+
+\end{frame}
+
+\begin{frame}[t]{A valid result needs a controlled environment}
+
+\DSecPlace{1.2}{1.65}{6.55}{\DSecKey{Build reusable environments}}
+\DSecPlace{8.25}{1.65}{6.55}{\DSecKey{Protect the training signal}}
+\DSecPlace{1.2}{2.55}{6.55}{Agents build and validate the setup.}
+\DSecPlace{8.25}{2.55}{6.55}{AppArmor restricts files and sockets.}
+\DSecPlace{1.2}{3.55}{6.55}{pack\_diff takes incremental snapshots.}
+\DSecPlace{8.25}{3.55}{6.55}{eBPF restricts task-specific network access.}
+\DSecPlace{1.2}{4.85}{6.55}{Remove residual build-time answers.}
+\DSecPlace{8.25}{4.85}{6.55}{Monitor unexpected agent behavior.}
+\DSecTakeaway{A passing test alone does not prove the task was solved as intended.}
+\DSecPaperSource{Paper \S\S6.1 and 6.4--6.5. Access controls do not prevent every destructive action or kernel bug.}
+
+\end{frame}
+
+\begin{frame}[t]{On-demand loading is close to fully cached}
+
+\DSecPlotAt{10}{1.4}{1.65}{13.2}
+\DSecMetricAt{1.2}{6.65}{4.2}{$\sim$35 min}{On demand and cached}
+\DSecMetricAt{5.9}{6.65}{4.2}{$>$60 min}{Eager remote pulling}
+\DSecMetricAt{10.6}{6.65}{4.2}{57\% less}{Disk writes vs. eager pull}
+\DSecPaperSource{Paper Figure 10, \S8.2. Burst of 8,192 containers on a dedicated 10-node test cluster.}
+
+\end{frame}
+
+\begin{frame}[t]{Layer mounting avoids repeated extraction}
+
+\DSecPlotAt{11}{1.2}{1.65}{9.3}
+\DSecMetricAt{11.1}{2.15}{3.7}{79 min}{tar.gz extraction}
+\DSecMetricAt{11.1}{4.5}{3.7}{45 min}{EROFS mounting}
+\DSecPlace{11.1}{6.65}{3.7}{\DSecKey{1.76$\times$ speedup}}
+\DSecTakeaway{Higher CPU use reflects earlier useful execution.}
+\DSecPaperSource{Paper Figure 11, \S8.3. Identical prerecorded tool calls isolate workspace and toolkit provisioning.}
+
+\end{frame}
+
+\begin{frame}[t]{Memory savings come with a CPU trade-off}
+
+\DSecPlotAt{12}{1.4}{1.65}{13.2}
+\DSecMetricAt{1.2}{6.65}{6.55}{40.2\% lower}{Peak host memory with DAX}
+\DSecMetricAt{8.25}{6.65}{6.55}{21.2\% lower}{Time-integrated host memory\par DAMON + free-page reporting}
+\DSecPaperSource{Paper Figure 12, \S8.4. Relative to unoptimized Firecracker. DAX peak CPU: 26.5\% to 41.4\%.}
+
+\end{frame}
+
+\begin{frame}[t]{Core scheduling reduces interference}
+
+\DSecPlotAt{13}{1.2}{2.0}{9.3}
+\DSecPlace{11.1}{1.65}{3.7}{\small At 50\% BE load}
+\DSecMetricAt{11.1}{2.45}{3.7}{45.2\%}{Latency inflation without QoS}
+\DSecMetricAt{11.1}{4.9}{3.7}{17.3\%}{With SCHED\_IDLE and core scheduling}
+\DSecPaperSource{Paper Figure 13, \S8.5. Residual interference includes memory bandwidth, LLC contention and CPU frequency.}
+
+\end{frame}
+
+\begin{frame}[t]{What DSec contributes}
+
+\DSecPlace{1.2}{1.65}{6.55}{\DSecKey{Workload property}}
+\DSecPlace{8.25}{1.65}{6.55}{\DSecKey{System response}}
+\DSecPlace{1.2}{2.9}{6.55}{Independent environment updates}
+\DSecPlace{8.25}{2.9}{6.55}{Compose layers at creation}
+\DSecPlace{1.2}{3.95}{6.55}{Sparse CPU use, persistent state}
+\DSecPlace{8.25}{3.95}{6.55}{Share, reclaim and protect resources}
+\DSecPlace{1.2}{5.0}{6.55}{Large images, sparse access}
+\DSecPlace{8.25}{5.0}{6.55}{Fetch image data on demand}
+\DSecPlace{1.2}{6.05}{6.55}{GPU-job interruptions}
+\DSecPlace{8.25}{6.05}{6.55}{Keep rollout state outside the GPU pool}
+\DSecPlace{1.2}{7.4}{13.6}{\DSecKey{Evaluation boundary}}
+\DSecPlace{1.2}{8.0}{13.6}{\small Mechanism tests use 10 nodes. End-to-end RL throughput and model-quality gains are not quantified.}
+\DSecPaperSource{Paper \S\S8--10. The central contribution is workload-driven integration at production scale.}
+
+\end{frame}
+
+
+\endgroup

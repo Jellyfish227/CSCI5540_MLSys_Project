@@ -1,0 +1,163 @@
+% Include inside the main deck's content group, or preview this file directly.
+\ifdefined\DynamicReasoningStyle
+  \let\AgentSysBenchEndPreview\relax
+\else
+  \documentclass[usenames,dvipsnames,aspectratio=1610]{beamer}
+  \makeatletter
+  \def\input@path{{../}{2021-beamer-1/}}
+  \makeatother
+  \usepackage{sty-cuda/cuda}
+  \usepackage{booktabs}
+  \input{setting-dynamic-reasoning}
+  \graphicspath{{../}{2021-beamer-1/}}
+  \def\AgentSysBenchEndPreview{\end{document}}
+  \begin{document}
+  \DynamicReasoningStyle
+\fi
+
+\section{AgentSysBench}
+
+\begin{frame}[plain]
+  \includegraphics[width=1cm]{figs/logo-cuhk}\hfill
+  {\small\color{CUHKdark}CSCI5540 Machine Learning Systems\par}
+  \vspace{0.45cm}
+  {\fontsize{26}{30}\selectfont\color{CUHKdark}AgentSysBench\par}
+  {\large From LLM Inference to Agentic Workloads:\\
+   Characterization and Implications for Serving Systems\par}
+  \smallskip
+  {\small Chaokun Chang, Yukun Zhou, et al.\quad August 2026\par}
+
+  \vfill
+  \key{Why can a fast model still make a slow agent?}\par\smallskip
+  A coding agent may generate a command in seconds, then wait minutes
+  for tests. Its token rate tells us little about when the user gets a fix.
+  \source{\href{https://arxiv.org/abs/2608.15127v1}{Chang et al., arXiv:2608.15127v1, \S\S\,1--2.}}
+\end{frame}
+
+\begin{frame}{What counts as one request?}
+  AgentSysBench follows a user task from the first model call through the
+  final response. The path can change as the agent sees each tool result.
+
+  \medskip
+  \begin{block}{Example from the benchmark}
+    A coding agent plans an edit, runs a shell command in its sandbox,
+    reads the output, and decides whether to try again. Files persist
+    between calls.
+  \end{block}
+
+  \medskip
+  \key{What the researchers can vary}
+  \begin{itemize}
+    \item \textbf{Workload.} Change the input, tools, model, or order of steps.
+    \item \textbf{Serving system.} Keep the task fixed and change CPU allocation,
+          worker pools, or which components share a machine.
+  \end{itemize}
+  \vfill
+  \source{\href{https://arxiv.org/html/2608.15127v1\#S2}{Paper \S\S\,2--3, Fig.~1 and Table~1.}}
+\end{frame}
+
+\begin{frame}{How the authors measured each step}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \key{Controlled runs}\par\smallskip
+      4,641 requests across ten applications, including retrieval,
+      coding, and browser agents.
+      \begin{itemize}
+        \item With source access, annotate model and tool calls.
+        \item For closed applications, observe API traffic and intercept
+              sandbox actions.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \key{Production traces}\par\smallskip
+      178,799 sessions from three deployed applications over 24 hours.
+      \begin{itemize}
+        \item Measure pauses between a user's interactions.
+        \item Compare tool inputs across sessions to find repeated searches
+              and page fetches.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \vfill
+  In controlled runs, each trace records the component, elapsed time, data
+  size, and token counts. CPU, GPU, and memory measurements help explain
+  why a step was slow.
+  \source{\href{https://arxiv.org/html/2608.15127v1\#S3}{Paper \S\,3.3, Fig.~2 (instrumentation), and \S\,7 (production datasets).}}
+\end{frame}
+
+\begin{frame}{A larger input can move the bottleneck}
+  Tools and environments accounted for the largest or joint-largest
+  share of latency in \key{five of ten applications}. Even one application
+  could change bottlenecks as its inputs changed.
+
+  \medskip
+  \key{Varying document size in a fixed retrieval pipeline}
+  \par\smallskip
+  {\small\renewcommand{\arraystretch}{1.3}
+  \begin{tabularx}{\textwidth}{@{}lY@{}}
+    \toprule
+    \textbf{Input documents} & \textbf{Stage taking the most time}\\
+    \midrule
+    Small (64 KB) & Writing vectors to the database\\
+    Large (2,048 KB) & Computing embeddings for the document\\
+    \bottomrule
+  \end{tabularx}}
+
+  \vfill
+  The pipeline ran the same steps in both cases. A database optimization
+  chosen from the small-input profile would miss the longest stage on large inputs.
+  \source{\href{https://arxiv.org/html/2608.15127v1\#S6.SS1}{Paper Figs.~4 and 14 (right), \S\S\,4.1, 6.1.}}
+\end{frame}
+
+\begin{frame}{What becomes visible over a day of real traffic?}
+  \begin{itemize}
+    \spaceditems
+    \item \key{Sessions pause.} In the coding service, the median session
+          spent only 20\% of its lifetime executing model or tool calls.
+          The sandbox stayed allocated so the user could resume.
+    \item \key{Long histories need maintenance.} When the coding service
+          summarized a session's history to free context space, the operation
+          took 156 seconds on average across 3,170 summaries.
+    \item \key{Queries recur across sessions.} In the search service, 27\%
+          of distinct queries recurred. Those queries accounted for 67.3\%
+          of all search calls.
+  \end{itemize}
+
+  \vfill
+  A benchmark that runs one request straight through can miss both the
+  memory held during pauses and the opportunity to reuse a previous result.
+  \source{\href{https://arxiv.org/html/2608.15127v1\#S7}{Paper \S\S\,7.1--7.3, Figs.~20, 22, 24.}}
+\end{frame}
+
+\begin{frame}{Which changes paid off?}
+  \begingroup
+  \small
+  \renewcommand{\arraystretch}{1.25}
+  \noindent
+  \begin{tabular}{@{}l@{\hspace{0.03\linewidth}}p{0.34\linewidth}@{\hspace{0.03\linewidth}}p{0.40\linewidth}@{}}
+    \toprule
+    \textbf{Setting} & \textbf{Change tested} & \textbf{Measured effect}\\
+    \midrule
+    Dynamic RAG &
+    Give tasks separate worker pools with the same total GPU count. &
+    Mean request latency fell 29--40\% across three loads.\\
+    Mini-SWE &
+    Offload idle sandboxes during long model calls. &
+    Mean sandbox memory fell to 22\% of baseline. Latency rose by at most 0.5\%.\\
+    Search trace &
+    Cache exact query results for ten minutes. &
+    Aggregate search time fell 19.3\% in the trace evaluation.\\
+    \bottomrule
+  \end{tabular}\par
+  \endgroup
+
+  \vfill
+  \key{How to read the results.} Faster searches matter most when search
+  accounts for much of the user's wait. The 19.3\% figure measures time in
+  search calls across the trace. The end-to-end saving depends on the rest
+  of each request.
+  \source{\href{https://arxiv.org/html/2608.15127v1\#S8}{Paper \S\S\,8.1, 8.3--8.4, Figs.~25--26.}}
+\end{frame}
+
+\AgentSysBenchEndPreview

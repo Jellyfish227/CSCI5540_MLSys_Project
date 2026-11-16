@@ -1,0 +1,526 @@
+% ============================================================================
+%  Fragment to be \input-ed into the CENG 5370 beamer project (2021-beamer.tex).
+%  Topic: arXiv:2511.00739v3, 15-minute paper presentation.
+%  ALL ENGLISH, pure ASCII.  Compiler: pdfLaTeX.  No ctex.  No \printbibliography.
+%
+%  NO \documentclass, NO preamble, NO document env, NO \titlepage, NO closing
+%  THANK YOU card -- the root file provides those.  4 \framecard + \subsection
+%  pairs; setting-slides.tex has NO \AtBeginSubsection, so no extra frames.
+%
+%  ONE TOPIC PER SLIDE.  13 content frames + 4 section cards:
+%    Motivation | Taxonomy | Workloads | Systems | Latency | Throughput
+%    | Energy | COMB | MAS | Setup | COMB Results | MAS Results | 16-Core Ablation
+%  "Throughput and Energy" and the single "Results" frame were split.
+%
+%  doc/main.tex currently starts with \section{ImageRAG: ...}; rename that
+%  \section before \input-ing this fragment, otherwise the TOC keeps the old title.
+%
+%  Style follows CENG5370.tex: \framecard, \subsection, \begin{frame}{Short},
+%  \vskip, short itemize, \alert{}, \toprule/\midrule/\bottomrule, \begin{figure}.
+%  New bar visuals (Energy, results, ablation) are inline \rule / \hspace*:
+%  no tikz, no extra image files, no compile risk.
+%
+%  Figures (3 external PDFs): place aipc_latency.pdf, aipc_saturation.pdf,
+%  aipc_comb.pdf in figs/ (same level as background-1610). Paths inside an
+%  \input-ed file resolve relative to the MAIN file. \IfFileExists is a guard.
+%
+% ---------------------------------------------------------------------------
+%  CITATION KEYS -> add these to bibliography.bib (biblatex, style=authoryear,
+%  backend=biber). In-place % comments below repeat each paper name.
+%  Missing entries render as bold keys, not compile errors, but run biber.
+%
+%  raj2026cpu          = Raj, Kundu, Vohra, Wang, Krishna (2026),
+%                        "Towards Understanding, Analyzing, and Optimizing
+%                        Agentic AI Execution: A CPU-Centric Perspective",
+%                        arXiv:2511.00739v3, 16 Apr 2026.  [MAIN PAPER]
+%  yao2023react        = Yao et al. (2023), "ReAct: Synergizing Reasoning and
+%                        Acting in Language Models", ICLR 2023.  [ref 78]
+%  nakano2021webgpt    = Nakano et al. (2021), "WebGPT: Browser-assisted
+%                        Question-Answering with Human Feedback",
+%                        arXiv:2112.09332.  [ref 49]
+%  schick2023toolformer= Schick et al. (2023), "Toolformer: Language Models
+%                        Can Teach Themselves to Use Tools", NeurIPS 36. [59]
+%  yang2024sweagent    = Yang et al. (2024), "SWE-agent: Agent-Computer
+%                        Interfaces Enable Automated Software Engineering",
+%                        NeurIPS 37.  [ref 75]
+%  deepset_haystack    = Deepset-AI, "Haystack" (open-source framework,
+%                        github.com/deepset-ai/haystack).  [ref 14]
+%  bran2023chemcrow    = Bran et al. (2023), "ChemCrow: Augmenting Large-
+%                        Language Models with Chemistry Tools",
+%                        arXiv:2304.05376.  [ref 10]
+%  mavroudis2024langchain = Mavroudis (2024), "LangChain".  [ref 43]
+%  erkan2004lexrank    = Erkan and Radev (2004), "LexRank: Graph-based Lexical
+%                        Centrality as Salience in Text Summarization",
+%                        JAIR 22, 457-479.  [ref 18]
+%  dodge2021c4         = Dodge et al. (2021), "Documenting Large Webtext
+%                        Corpora: A Case Study on the Colossal Clean Crawled
+%                        Corpus (C4)", arXiv:2104.08758.  [ref 15]
+%  kwon2023vllm        = Kwon et al. (2023), "Efficient Memory Management for
+%                        Large Language Model Serving with PagedAttention",
+%                        SOSP 2023.  [ref 36]
+%  zheng2024sglang     = Zheng et al. (2024), "SGLang: Efficient Execution of
+%                        Structured Language Model Programs", NeurIPS 37. [82]
+%  lee2021lmstream     = Lee and Park (2021), "LMStream: When Distributed
+%                        Micro-batch Stream Processing Systems Meet GPU",
+%                        arXiv:2111.04289.  [ref 38]
+%  tan2025ayo          = Tan et al. (2025), "Towards End-to-End Optimization
+%                        of LLM-Based Applications with Ayo", ASPLOS 2025. [63]
+% ============================================================================
+
+\providecommand{\aipcfig}[2][0.80\linewidth]{%
+  \IfFileExists{#2}{%
+    \includegraphics[width=#1]{#2}%
+  }{%
+    \fbox{\parbox{0.78\linewidth}{\centering\footnotesize
+      [Missing figure: place \texttt{aipc\_*.pdf} in \texttt{figs/} next to \texttt{main.tex}.]}%
+    }%
+  }%
+}
+\begin{frame}[plain]
+  \vspace{0.25cm}
+  \includegraphics[width=1.0cm]{logo-cuhk}\hfill
+  {\small\color{CUHKdark}CSCI5540 Machine Learning Systems}
+  \vspace{0.65cm}
+
+  {\fontsize{27}{31}\selectfont\color{CUHKdark}
+    Agentic AI waits on CPU\par
+    }
+  \vspace{0.3cm}
+  {\large Understanding Agentic AI Workloads from a CPU-centric Perspective\par}
+  \vspace{0.5cm}
+  {\small Raj et al., arXiv:2511.00739v3\par}
+  \vspace{0.6cm}
+  % \key{How much infrastructure does better reasoning require?}
+  \vfill
+  % \source{First posted June 2025. This talk uses arXiv:2506.04301v2, January 2026.}
+\end{frame}
+
+% ---------------------------------------------------------------- Introduction
+% \framecard{Introduction}
+\subsection{Introduction}
+
+\begin{frame}{Motivation}
+
+Monolithic LLM: one generation pass, GPU-bound.
+
+\vskip 0.2cm
+
+% \cite{yao2023react} = ReAct (Yao et al., ICLR 2023), the iterative agent loop.
+Agentic AI: reason $\rightarrow$ tool $\rightarrow$ parse $\rightarrow$ repeat (\cite{yao2023react}).
+
+\vskip 0.3cm
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{p{2.1cm}l}
+\textbf{Monolithic} & \colorbox{CUHKblue!16}{\makebox[7.6cm]{\strut GPU inference (one pass)}}\\[5pt]
+\textbf{Agentic} & \colorbox{CUHKblue!16}{\makebox[1.7cm]{\strut reason}}%
+\colorbox{CUHKorange!22}{\makebox[1.7cm]{\strut tool}}%
+\colorbox{CUHKblue!16}{\makebox[1.7cm]{\strut reason}}%
+\colorbox{CUHKorange!22}{\makebox[1.7cm]{\strut tool}}%
+$\cdots$\\
+\end{tabular}
+\end{center}
+
+\vskip 0.3cm
+
+Tools and orchestration run on the CPU, \emph{every iteration}.
+
+\vskip 0.2cm
+
+% \cite{raj2026cpu} = Raj et al., arXiv:2511.00739v3 (main paper), Intro.
+\alert{CPU tools: up to 88\% of E2E latency} (\cite{raj2026cpu}).
+
+\vskip 0.15cm
+
+% \cite{nakano2021webgpt} = WebGPT (Nakano et al., 2021), arXiv:2112.09332.
+{\footnotesize WebGPT (\cite{nakano2021webgpt}): a 7B tool-augmented model matches a 70B monolithic LLM.}
+
+\note{One minute. Blue = GPU inference, orange = CPU tools and orchestration. The loop makes CPU cost accumulate (Amdahl's law). Paper Intro: ReAct gains 34\% on ALFWorld; WebGPT shows a 7B model matching a 70B monolithic model. Agents win on accuracy before the systems question is settled.}
+
+\end{frame}
+
+% ------------------------------------------------------------------- Profiling
+% \framecard{Profiling}
+\subsection{Profiling}
+
+\begin{frame}{Profiling: Taxonomy}
+
+\begin{center}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{p{2.1cm}p{4.7cm}p{3.5cm}}
+\toprule
+\textbf{Axis} & \textbf{Question} & \textbf{Values}\\
+\midrule
+Orchestrator & Who decides the next step? & LLM / host code\\
+Path & Is the stage sequence preset? & Static / dynamic\\
+Flow & Feedback between steps? & Single / multi-step\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vskip 0.35cm
+
+\begin{itemize}
+% \cite{raj2026cpu} = main paper, Sec. 2 and Table 2.
+\item Compile-time: a priori, static, platform-agnostic (\cite{raj2026cpu}).
+\item \alert{Flow multiplies CPU cost across iterations.}
+\end{itemize}
+
+\note{One minute. Sec. 2.1: LLM-orchestrated systems let the model decide whether to call a tool or emit the final output; host-orchestrated systems treat the LLM as a stateless inference engine. Table 2 calls the third axis "Flow"; Sec. 2.1.3 calls it Flow/Repetitiveness. A sampling tool for coverage, not a formal ontology -- only Flow is unambiguous.}
+
+\end{frame}
+
+\begin{frame}{Profiling: Workloads}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{p{3.6cm}p{3.0cm}p{3.5cm}}
+\toprule
+\textbf{Workload} & \textbf{Orch. / path / flow} & \textbf{CPU tools}\\
+\midrule
+% \cite{schick2023toolformer} = Toolformer (Schick et al., NeurIPS 2023).
+Toolformer (\cite{schick2023toolformer}) & LLM / dynamic / single & Calculator, calendar\\
+% \cite{yang2024sweagent} = SWE-agent (Yang et al., NeurIPS 2024).
+SWE-Agent (\cite{yang2024sweagent}) & LLM / static / multi & Bash, Python\\
+% \cite{deepset_haystack} = Haystack (Deepset-AI framework).
+RAG (Haystack) (\cite{deepset_haystack}) & Host / static / single & ENNS retrieval\\
+% \cite{bran2023chemcrow} = ChemCrow (Bran et al., 2023).
+ChemCrow (\cite{bran2023chemcrow}) & LLM / dynamic / multi & Conformer generation\\
+% \cite{mavroudis2024langchain} = LangChain (Mavroudis, 2024).
+Web-Aug. (\cite{mavroudis2024langchain}) & Host / static / single & Web search, LexRank\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vskip 0.3cm
+
+\begin{itemize}
+\item Five workloads span four shape combinations (Table 2).
+% \cite{dodge2021c4} = C4 corpus (Dodge et al., 2021); \cite{erkan2004lexrank} = LexRank (Erkan and Radev, JAIR 2004).
+\item ENNS over 115 GB C4 (\cite{dodge2021c4}); CPU LexRank (\cite{erkan2004lexrank}); models $\le 32$B.
+\end{itemize}
+
+\note{One minute. Sec. 2.2.1: Toolformer uses the WolframAlpha API; SWE-Agent uses Bash; ChemCrow uses RDKit conformer generation; Haystack RAG uses exact nearest-neighbour search over the 115 GB C4 corpus; LangChain uses web search plus a CPU-based LexRank summarizer. Tool weight and loop count determine every bar that follows.}
+
+\end{frame}
+
+\begin{frame}{Profiling: Systems}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{p{2.2cm}p{4.1cm}p{4.1cm}}
+\toprule
+ & \textbf{Sys 1: HP CPU, LP GPU} & \textbf{Sys 2: HP CPU, HP GPU}\\
+\midrule
+CPU & 64-core Intel GNR & 72-core NVIDIA Grace\\
+CPU memory & DDR5 512 GB & LPDDR5 480 GB\\
+GPU & RTX Pro 6000 & H200\\
+GPU memory & GDDR7 96 GB & HBM3e 96 GB\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vskip 0.3cm
+
+\begin{itemize}
+\item Both CPUs are high-end; only the GPU changes, LP $\rightarrow$ HP.
+% \cite{raj2026cpu} = main paper, Table 1 and Sec. 3.1.
+\item Stronger GPU $\rightarrow$ shorter inference $\rightarrow$ larger CPU share (\cite{raj2026cpu}).
+\item \alert{Attribution (isolate), not more samples.}
+\end{itemize}
+
+\vskip 0.15cm
+
+{\footnotesize Sec. 3.1: "two hardware platforms with asymmetric GPUs to isolate CPU-centric architectural bottlenecks".}
+
+\note{Ninety seconds. Table 1. The GPU-memory row (GDDR7 vs HBM3e) makes the LP/HP split visible. Sec. 3.2: Bash/Python in SWE-Agent is 38\%/25\% on Sys 1 but up to 65\% on Sys 2; Toolformer inference drops from 88\% to 77\%. PyTorch 2.8.0, local vLLM 0.14.0, five runs per workload.}
+
+\end{frame}
+
+\begin{frame}{Profiling: Latency}
+
+
+\begin{figure}
+\centering
+\aipcfig[0.80\linewidth]{2021-beamer-1/figs/cpu-centric/aipc_latency.pdf}
+\end{figure}
+
+\vskip 0.15cm
+
+\begin{itemize}
+\item CPU tools dominate tool-heavy workloads.
+\item Toolformer: light tools, GPU-bound counter-example.
+\item \alert{Bottleneck = tool weight $\times$ loop count.}
+\end{itemize}
+
+\vskip 0.1cm
+
+% \cite{raj2026cpu} = main paper, Fig. 2 / Sec. 3.2.1.
+{\footnotesize Fig. 2 (\cite{raj2026cpu}); bars are schematic mid-points of the reported ranges.}
+
+\note{Ninety seconds, the centre of the profiling results. Sec. 3.2.1 exact numbers: RAG ENNS 83/81/82\% on Sys 1 (NQ/HotpotQA/TriviaQA), up to 89\% on Sys 2; ChemCrow conformer 85\%/88\% for heavy molecules (inference dominates at 58\%/53\% for medium ones); LexRank 55\%/48\% on Sys 1, 40-45\% on Sys 2; Toolformer inference 88\% (Sys 1) / 77\% (Sys 2). Toolformer is deliberately unnumbered: the paper's 88\% headline refers to CPU tools, not GPU inference.}
+
+\end{frame}
+
+\begin{frame}{Profiling: Throughput}
+
+\begin{figure}
+\centering
+\aipcfig[0.70\linewidth]{2021-beamer-1/figs/cpu-centric/aipc_saturation.pdf}
+\end{figure}
+
+\vskip 0.1cm
+
+\begin{itemize}
+\item RAG: LLC pressure and disk I/O at BS = 16/32.
+\item CPU-heavy tools: core over-subscription at BS = 128.
+% \cite{raj2026cpu} = main paper, Key Takeaway 3 (Sec. 3.3).
+\item \alert{CPU parallelization saturates before the GPU} (\cite{raj2026cpu}).
+\end{itemize}
+
+\vskip 0.1cm
+
+{\footnotesize Sec. 3.3; curve is a trend schematic, saturation points are measured.}
+
+\note{One minute. Key Takeaway 3: CPU parallelization is fundamentally less efficient than GPU, prematurely saturating throughput and degrading utilization of costly GPU resources. Sec. 3.3.2: the GIL explains why compute-heavy CPU tools use multiprocessing rather than multithreading -- it is NOT the cause of the BS=128 saturation. Over-subscription causes OS scheduler contention and context-switch overhead. At BS=128, H200 outperforms RTX-Pro-6000 by 1.9x/2.8x on Web-Augmented/SWE-Agent, while average LLM inference latency stays flat from BS=64 to 128.}
+
+\end{frame}
+
+\begin{frame}{Profiling: Energy}
+
+% \begin{center}
+% \footnotesize
+% \setlength{\tabcolsep}{3pt}
+% % Each bar shows the measured range of CPU dynamic-energy share over BS.
+% % Scale: 1 percent = 0.07 cm; \hspace* marks the lower bound of a range.
+% \begin{tabular}{p{3.2cm}l@{\quad}l}
+% \toprule
+% \textbf{Workload} & \textbf{CPU share of dynamic energy} & \textbf{Range}\\
+% \midrule
+% RAG (Haystack) & \hspace*{4.27cm}\textcolor{CUHKorange}{\rule{0.10cm}{8pt}} & 61 (all BS)\\
+% ChemCrow & \hspace*{2.45cm}\textcolor{CUHKorange}{\rule{1.75cm}{8pt}} & 35--60\\
+% Web-Augmented & \hspace*{3.01cm}\textcolor{CUHKorange}{\rule{0.98cm}{8pt}} & 43--57\\
+% SWE-Agent & \hspace*{0.70cm}\textcolor{CUHKblue}{\rule{1.61cm}{8pt}} & 10--33\\
+% Toolformer & \hspace*{0.77cm}\textcolor{CUHKblue}{\rule{0.49cm}{8pt}} & 11--18\\
+% \bottomrule
+% \end{tabular}
+% \end{center}
+\begin{figure}
+\centering
+\aipcfig[0.80\linewidth]{2021-beamer-1/figs/cpu-centric/aipc_energy.pdf}
+\end{figure}
+
+\vskip 0.25cm
+
+\begin{itemize}
+% \cite{raj2026cpu} = main paper, Sec. 5.4.2 (dynamic CPU-GPU energy profiling).
+\item \alert{CPU energy reaches 61\%} on the CPU-centric workload (\cite{raj2026cpu}).
+\item GPU-bound Toolformer stays at 11--18\%.
+\end{itemize}
+
+\vskip 0.1cm
+
+{\footnotesize Sys 2 only, nvidia-smi; bar position = lower bound, length = range over BS; axis 0--70\%.}
+
+\note{One minute. Sec. 5.4.2 details: idle Grace CPU 140 W, H200 142 W; CPU energy is module power minus GPU power; five runs per workload. RAG is uniformly 61\% at all batch sizes. Web-Augmented: 43-52\% at BS=1-8, 50\% at 16, 57\% at 32, 42\% at 128. ChemCrow: 35-40\% at small BS, 55\% at 16, 60\% at 32, 42\% at 128. SWE-Agent: 10-16\% at small BS, 25\% at 64, 33\% at 128. Toolformer: 11-18\% dropping to 11-12\%. The paper calls for CPU-centric energy policies in future agentic AI datacenters.}
+
+\end{frame}
+
+% --------------------------------------------------------------- Optimizations
+% \framecard{Optimizations}
+\subsection{Optimizations}
+
+\begin{frame}{COMB}
+
+\begin{figure}
+\centering
+\aipcfig[0.78\linewidth]{2021-beamer-1/figs/cpu-centric/aipc_comb.pdf}
+\end{figure}
+
+\vskip 0.1cm
+
+\begin{itemize}
+% \cite{raj2026cpu} = main paper, Sec. 4.1 (CPU-Aware Overlapped Micro-Batching).
+\item Cap micro-batches at $B_{cap} \simeq 1$--$2\times$ CPU cores (\cite{raj2026cpu}).
+\item Overlap CPU of micro-batch $i+1$ with GPU of micro-batch $i$.
+\item Open-loop: use a concurrency cap $N_{cap}$ instead of rigid overlap.
+\end{itemize}
+
+\vskip 0.1cm
+
+% \cite{lee2021lmstream} = LMStream (Lee and Park, 2021); \cite{tan2025ayo} = Ayo (Tan et al., ASPLOS 2025).
+% {\footnotesize Deterministic split, no speculation. Cf.\ LMStream (\cite{lee2021lmstream}), Ayo (\cite{tan2025ayo}). $B_{cap}=64$, $B_{max}=128$.}
+
+\note{Ninety seconds. Sec. 4.1: CPU and GPU are utilized in largely disjoint phases. Micro-batching avoids over-subscription, lowers instantaneous KV-cache demand, and preserves headroom for I/O tools; overlapping adjacent micro-batches raises simultaneous CPU-GPU utilization. Under open-loop arrivals the paper uses N_cap=64 vs N_max=256 (Sec. 4.1.2, 5.2). Related work in the paper: LMStream (Lee and Park, 2021), Ayo (Tan et al., ASPLOS 2025), [20] micro-batch granularity, [57] GPU-centric micro-batching, vLLM/SGLang -- NOT speculative execution. Sec. 5.1 plots a P50-P90 Pareto frontier over the overlap interval s.}
+
+\end{frame}
+
+\begin{frame}{MAS}
+
+Mixed CPU-heavy / GPU-heavy traffic starves the minority under one queue.
+
+\vskip 0.35cm
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{ccc}
+\colorbox{CUHKorange!22}{\parbox{2.5cm}{\centering\strut CPU-heavy queue\\ $E_{cap,CPU}$}} &
+\colorbox{CUHKblue!16}{\parbox{2.5cm}{\centering\strut GPU-heavy queue\\ $E_{cap,GPU}$}} &
+\colorbox{CUHKgreen!20}{\parbox{2.5cm}{\centering\strut Shared reserve\\ protects minority}}\\
+$\downarrow$ & $\downarrow$ & $\downarrow$\\[-2pt]
+\multicolumn{3}{c}{\colorbox{gray!14}{\makebox[8.0cm]{\strut Shared execution backend}}}\\
+\end{tabular}
+\end{center}
+
+\vskip 0.25cm
+
+\begin{itemize}
+% \cite{raj2026cpu} = main paper, Sec. 4.2 / 5.3 (Mixed Agentic Scheduling).
+\item $E_{cap,CPU}=64$, $E_{cap,GPU}=128$, $E_{cap,shared}=32$ (\cite{raj2026cpu}).
+\item \alert{Heterogeneous load; COMB handles homogeneous load.}
+\end{itemize}
+
+\vskip 0.1cm
+
+% \cite{zheng2024sglang} = SGLang (Zheng et al., NeurIPS 2024); \cite{kwon2023vllm} = vLLM / PagedAttention (Kwon et al., SOSP 2023).
+{\footnotesize Iso-concurrency $N_{max}=224$. GPU-only schedulers: vLLM (\cite{kwon2023vllm}), SGLang (\cite{zheng2024sglang}).}
+
+\note{Ninety seconds. Sec. 4.2: two request-type-aware queues plus a shared reserved queue for elasticity; E_cap,CPU comes from N_cap of COMB, the remaining budget goes to GPU-heavy requests. Homogeneous = one workload type, heterogeneous = CPU-heavy + GPU-heavy mix (footnote 1). The split is by load composition, NOT by the compile-time orchestrator axis. Caps are static. Arrivals: Poisson with a two-state ON/OFF burst model switching every 32 requests; p_LLM in {0.25, 0.50, 0.75}. GPU-only schedulers: vLLM (Kwon et al., SOSP 2023), SGLang (Zheng et al., NeurIPS 2024).}
+
+\end{frame}
+
+% ----------------------------------------------------------------- Evaluation
+% \framecard{Experiments}
+\subsection{Evaluation}
+
+\begin{frame}{Experiments: Setup}
+
+\begin{itemize}
+\item Sys 1 and Sys 2; five representative workloads.
+% \cite{kwon2023vllm} = vLLM / PagedAttention (Kwon et al., SOSP 2023).
+\item PyTorch 2.8.0; local vLLM 0.14.0 (\cite{kwon2023vllm}); five runs each.
+\item Open-loop Poisson arrivals, $\lambda=9$--$15$ req/s; standalone $BS=128$.
+\item Metrics: E2E, service/total latency, throughput, P50/P90, dynamic energy.
+\item Baseline: FCFS and full-batch multiprocessing, no caps.
+\end{itemize}
+
+\vskip 0.2cm
+
+% \cite{raj2026cpu} = main paper, Sec. 3.1 and Sec. 5.
+{\footnotesize Sec. 3.1, 5.1--5.4 (\cite{raj2026cpu}). A 16-core ablation follows separately.}
+
+\note{One minute. Baseline N_max is the knee of the GPU throughput-batch curve (BS=256, Table 4). Service latency excludes queuing; total latency = service + wait (footnote 2). The 16-core platform is introduced on its own slide.}
+
+\end{frame}
+
+\begin{frame}{Experiments: COMB Results}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{p{4.0cm}l@{\quad}l}
+\toprule
+Service latency, P90 & \textcolor{CUHKgreen}{\rule{4.4cm}{8pt}} & 3.9$\times$\\
+Total latency, P90 & \textcolor{CUHKgreen}{\rule{2.2cm}{8pt}} & 1.8$\times$\\
+Throughput & \textcolor{CUHKgreen}{\rule{2.0cm}{8pt}} & 1.7$\times$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vskip 0.3cm
+
+\begin{itemize}
+% \cite{raj2026cpu} = main paper, Sec. 5.2 (open-loop COMB analysis).
+\item Open-loop, Sys 2, $\lambda=13$ req/s, $N_{cap}=64$ (\cite{raj2026cpu}).
+\item \alert{Gains from CPU--GPU concurrency, not faster silicon.}
+\end{itemize}
+
+\vskip 0.1cm
+
+{\footnotesize Baseline $\rho_{CPU}=1.54$--$3.18$; COMB holds $0.89$--$1.13$.}
+
+\note{One minute. Sec. 5.2: at lambda=13 req/s, COMB cuts service latency 2.9x/3.9x at P50/P90 and total latency 1.6x/1.8x, with 1.7x higher throughput. Service latency = execution only; total latency adds queueing. N_cap=48 lowers service time but sharply increases queuing delay; N_cap=82/96 give comparable throughput with worse service latency. Sec. 5.1 standalone: an additional 1.7x lower P50 in homogeneous execution (Abstract), plus a P50-P90 Pareto frontier over s.}
+
+\end{frame}
+
+\begin{frame}{Experiments: MAS Results}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{p{3.3cm}p{2.5cm}p{1.8cm}p{1.8cm}}
+\toprule
+\textbf{Condition} & \textbf{Minority} & \textbf{P50} & \textbf{P90}\\
+\midrule
+Sys 1, $p_{LLM}=0.25$ & GPU-heavy & 2.37$\times$ & 2.49$\times$\\
+Sys 2, $p_{LLM}=0.25$ & GPU-heavy & 1.82$\times$ & 1.78$\times$\\
+Sys 2, $p_{LLM}=0.75$ & CPU-heavy & 2.09$\times$ & 2.15$\times$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vskip 0.3cm
+
+\begin{itemize}
+% \cite{raj2026cpu} = main paper, Sec. 5.3 (MAS analysis), Fig. 7 / Fig. 8.
+\item \alert{MAS protects whichever type is the minority} (\cite{raj2026cpu}).
+\item CPU-heavy majority latency stays largely unchanged.
+\end{itemize}
+
+\vskip 0.1cm
+
+{\footnotesize $p_{LLM}$ = probability a request is GPU-heavy; steady state over 1500 requests.}
+
+\note{One minute. Sec. 5.3: iso-concurrency N_max=224 for both FCFS and MAS. At p_LLM=0.50 on Sys 2 gains are balanced (1.39x/1.18x GPU-heavy, ~1.1x CPU-heavy); on Sys 1 at p_LLM=0.50 MAS gives 1.62x/1.30x average P50/P90 over all requests. At p_LLM=0.75 the minority flips to CPU-heavy and MAS protects it (2.09x/2.15x at lambda=24). The gains do not come from starving the majority.}
+
+\end{frame}
+
+% \begin{frame}{16-Core Ablation}
+
+% {\footnotesize 16-core Intel Emerald Rapids + the same RTX Pro 6000; $\sim$1/4 host CPU capacity, accelerator unchanged.}
+
+% \vskip 0.3cm
+
+% \textbf{COMB: first-batch completion time (s)}
+
+% \begin{center}
+% \footnotesize
+% \setlength{\tabcolsep}{4pt}
+% \begin{tabular}{p{3.4cm}l@{\quad}l}
+% \toprule
+% Baseline (MP) & \textcolor{gray}{\rule{4.4cm}{8pt}} & 51.5\\
+% Micro-batching & \textcolor{CUHKgreen}{\rule{2.25cm}{8pt}} & 26.4\\
+% COMB with overlap & \textcolor{CUHKorange}{\rule{3.42cm}{8pt}} & 40.1\\
+% \bottomrule
+% \end{tabular}
+% \end{center}
+
+% \vskip 0.25cm
+
+% \textbf{MAS: GPU-heavy minority latency gain}
+
+% \begin{center}
+% \footnotesize
+% \setlength{\tabcolsep}{4pt}
+% \begin{tabular}{p{3.4cm}l@{\quad}l}
+% \toprule
+% P50 & \textcolor{CUHKgreen}{\rule{3.6cm}{8pt}} & 10.1$\times$\\
+% P90 & \textcolor{CUHKgreen}{\rule{3.1cm}{8pt}} & 8.8$\times$\\
+% \bottomrule
+% \end{tabular}
+% \end{center}
+
+% \vskip 0.2cm
+
+% % \cite{raj2026cpu} = main paper, Sec. 5.4.1 (CPU-core-constrained ablation).
+% \alert{Constrained hosts favour request-type isolation, not overlap} (\cite{raj2026cpu}).
+
+% \note{Ninety seconds, the last content slide. Sec. 5.4.1: B_max=64, B_cap=32, gain ratio r(64)~1, so micro-batching alone gives 1.95x first-batch completion (51.5s to 26.4s) and 1.52x/1.05x P50/P90, with tail nearly flat at 51.7s. Adding overlap (s=16s) raises first-batch time to 40.1s due to CPU contention -- COMB's overlap is relatively ineffective here. MAS keeps E_cap,GPU but reduces E_cap,CPU to 32; at p_LLM=0.25 the GPU-heavy minority gains 10.1x/8.8x P50/P90, throughput stays essentially unchanged (up to 1.06x at high load), and ~1.20x P50/P90 across all requests. Takeaway: MAS is not tied to large CPU budgets. Then Q\&A. Likely questions: ENNS over the 115 GB C4 corpus makes 88\% a worst case; Python GIL makes CPU scaling implementation-dependent; caps are static; only single-GPU platforms; models up to 32B.}
+
+% \end{frame}

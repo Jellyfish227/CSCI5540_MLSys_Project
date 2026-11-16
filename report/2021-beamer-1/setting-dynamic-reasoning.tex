@@ -1,0 +1,38 @@
+% Helpers for the seven-slide introduction. The existing RAG deck keeps its style.
+\usepackage{tabularx}
+\graphicspath{{2021-beamer-1/}{2021-beamer-1/figs/}{assets/dynamic-reasoning/}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\DynamicReasoningStyle}{%
+\setbeamerfont{itemize/enumerate body}{size=\normalsize}
+\setlength{\tabcolsep}{5pt}
+% Retain the supplied header, but keep its full-bleed bar inside a
+% text-width box so that the template itself does not report overflow.
+\setbeamertemplate{frametitle}{%
+  \makebox[\textwidth][l]{%
+    \begin{tikzpicture}
+      \useasboundingbox (0,-0.05) rectangle(\the\paperwidth,0.95);
+      \fill[color=CUHKyellow] (-1,0) rectangle(0,1);
+      \fill[color=CUHKdark] (0,0) rectangle(\the\paperwidth,1);
+      \node[inner sep=0pt] at (14.5,0.5)
+        {\includegraphics[width=0.85cm]{figs/logo-cuhk}};
+    \end{tikzpicture}%
+  }%
+  \begin{textblock*}{13.1cm}(1.2cm,0.3cm)
+    {\usebeamercolor[fg]{frametitle}\usebeamerfont{frametitle}\insertframetitle}
+  \end{textblock*}%
+}
+}
+\newcommand{\key}[1]{\textcolor{CUHKdark}{\textbf{#1}}}
+\newcommand{\source}[1]{\par\vspace{0.12cm}{\fontsize{7}{8}\selectfont\color{black!65}#1\par}}
+\newcommand{\spaceditems}{\setlength{\itemsep}{0.18cm}}
+
+% Sources: local The-Cost-of-Dynamic-Reasoning.pdf, arXiv:2506.04301v2.
+% Reading report, chats and slide deck inspected in the user's signed-in
+% NotebookLM session on 2026-11-07. Notebook: 772aaebd-ccf1-4a66-89b5-5c4cdb4845a6.
+% Shared report: https://notebooklm.link.google/L2E5XolPtgl0
+% Exported deck: The_Cost_of_Dynamic_Reasoning.pdf, 12 pages.
+% Frame 2 adapts its slide 5 comparison table. Frame 3 adapts its slide 6
+% scaling categories. Original paper figures replace conceptual charts.
+% The slides also follow ../notes.md. Historical framing is interpretation,
+% not evidence that this paper predicted current hardware market prices.

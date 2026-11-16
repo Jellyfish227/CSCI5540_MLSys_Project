@@ -1,0 +1,480 @@
+\section{Why Do Multi-Agent LLM Systems Fail?} % This creates the section in the Table of Contents
+
+% This creates a big colored divider slide
+
+% Reuse the supplied cover layout, without changing the group's metadata.
+
+
+\begin{frame}[plain]
+  \vspace{0.25cm}
+  \includegraphics[width=1.0cm]{logo-cuhk}\hfill
+  {\small\color{CUHKdark}CSCI5540 Machine Learning Systems}
+  \vspace{0.65cm}
+
+  {\fontsize{27}{31}\selectfont\color{CUHKdark}
+    Why Do Multi-Agent LLM Systems \\ Fail?(MAST)\par}
+  \vspace{0.3cm}
+  {\large An analysis for Multi-Agent System\par}
+  \vspace{0.5cm}
+  {\small Paper by Cemri et al., UC Berkely\par}
+  \vspace{0.6cm}
+  \vfill
+  \source{First posted March 2025. This talk uses arXiv:2503.13657, March 2025.}
+\end{frame}
+
+\subsection{Background}  
+%\framecard{Background}
+
+% Standard slide
+\begin{frame}{What is a Multi-Agent System (MAS)}
+    A collection of agents designed to interact through orchestration, enabling collective tasks.
+\vskip 0.4cm
+
+    They are structured to:
+        \begin{itemize}
+            \item coordinate
+            \item task decomposition
+            \item parallelization
+            \item context isolation
+        \end{itemize}
+\vskip 0.4cm
+\end{frame}
+
+\begin{frame}{Example of trace}
+    \begin{figure}
+        \hspace*{-1cm}
+        % Make sure the image is uploaded to the figs folder first!
+        \includegraphics[width=1.1\linewidth]{2021-beamer-1/figs/article1_MAS/trace.png}
+        \caption{Visualization of a trace segment in MAST-Data}
+    \end{figure}
+\end{frame}
+
+% Slide 3: Motivation - The Gap in Existing Research
+\begin{frame}{Motivation of this article (Why do MAS Fail)}
+    Existing MAS research mainly asks:
+    \begin{itemize}
+        \item ``How do we \textbf{build} better multi-agent systems?''
+        \item New frameworks (ChatDev, MetaGPT, HyperAgent, \dots)
+        \item prompts
+    \end{itemize}
+\vskip 0.4cm
+
+    This article want to \textbf{asks} :
+    \begin{itemize}
+        \item ``\textbf{What} problems actually occur inside these systems?''
+        \item ``\textbf{What} standardized definition of ``failure'' in MAS?''
+        \item empirical study of failure patterns
+    \end{itemize}
+    
+\end{frame}
+
+
+% Slide 4: Academic Positioning (Related Work)
+\begin{frame}{Academic Role \& Experimental Context}
+
+    \vskip 0.3cm
+    \textbf{This Paper's role (NeurIPS 2025):}
+    \begin{itemize}
+        \item Shifts focus from \textit{Performance Evaluation} to \textit{Pathology Diagnosis}.
+        \item \textbf{The first} and provides with a standardized ``Taxonomy and Benchmark'' (MAST) for MAS.
+    \end{itemize}
+
+    \vskip 0.3cm
+
+    \textbf{Missing Frontier Models:}
+    \begin{itemize}
+        \item \textbf{Timeline:} Data collection and evaluation from  2024 to early 2025.
+
+        \item Does not evaluate late-2025 models (e.g., GPT-5, o3) 
+        \item Possess less reasoning and context windows.
+    \end{itemize}
+    
+\end{frame}
+
+
+% ============================================================
+% METHODOLOGY SECTION
+% ============================================================
+
+% Slide: Methodology Overview
+\subsection{Methodology}  
+%\framecard{Methodology}
+
+\begin{frame}{Methodology: How did they build the taxonomy (MAST)}
+    
+    \begin{columns}
+        \begin{column}{0.55\textwidth}
+            \textbf{Step 1: Data Collection}
+            \begin{itemize}
+                \item 150 execution traces
+                \item Each trace $\approx$ 15{,}000 lines of text
+                \item 6 human experts, 20+ hours each
+            \end{itemize}
+            \vskip 0.2cm
+            
+            \textbf{Step 2: Build taxonomy}
+            \begin{itemize}
+                \item Read traces $\rightarrow$ Attach label failures
+                \item Labels comparison $\rightarrow$ refine (merge/split/re-label)
+                \item Group labels \& theorizing $\rightarrow$ Classify as category
+                \item Iterate until \textit{theoretical saturation}
+            \end{itemize}
+            \vskip 0.2cm
+            
+            \textbf{Step 3: Scale with LLM-as-a-Judge}
+            \begin{itemize}
+                \item OpenAI o1 as annotator (step 2)
+                \item Validate human label (accuracy check)
+            \end{itemize}
+        \end{column}
+        
+        \begin{column}{0.4\textwidth}
+            \begin{block}{Pipeline Core Stages}
+                \centering
+                \textbf{150} initial traces \\[4pt]
+                $\downarrow$ \\[4pt]
+                \textbf{14} failure modes \\[4pt]
+                $\downarrow$ \\[4pt]
+                \textbf{1{,}642} annotated traces \\[4pt]
+                $\downarrow$ \\[4pt]
+                \textbf{7} MAS frameworks \\[4pt]
+                \textbf{4} model families
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+
+% Slide: Dataset Composition
+\begin{frame}{MAST-Data: Stages coverage \& Annotation types}
+    \begin{table}
+        \centering
+        \small
+        \begin{tabular}{llcc}
+            \toprule
+            \textbf{Dimension} & \textbf{Coverage} & \textbf{Count} & \textbf{Annotation} \\
+            \midrule
+            Frameworks & ChatDev, MetaGPT, AG2, etc. & 7 & LA \\
+            Models & GPT-4o, Claude-3.7, Qwen2.5, CodeLlama & 4 families & LA \\
+            Tasks & Coding, Math, General Agent & 3 domains & HE + LA \\
+            Human subset & IAA study traces & 21 & HA \\
+            \bottomrule
+        \end{tabular}
+    \end{table}
+    \vskip 0.3cm
+    
+    \textbf{Annotation Types:}
+    \begin{itemize}
+        \item \textbf{HE} (Human Evaluated): Task success/failure checked by humans
+        \item \textbf{HA} (Human Annotated): Failure modes labeled by humans
+        \item \textbf{LA} (LLM Annotated): Failure modes labeled by LLM-as-a-Judge
+    \end{itemize}
+    \vskip 0.2cm
+    
+    \textit{Note: Experiments conducted late 2024 -- early 2025.}
+\end{frame}
+
+% Slide: Validation & Trustworthiness
+\begin{frame}{Credibility of Labels (in Validation step)}
+    \textbf{1. Inter-Annotator Agreement (IAA)}
+    \begin{itemize}
+        \item 3 annotators independently label traces
+        \item 3 rounds of iterative refinement + discussion
+        \item Final Cohen's Kappa: $\kappa = 0.88$ \textcolor{green!50!black}{(Strong agreement)}
+    \end{itemize}
+    \vskip 0.3cm
+    
+    \textbf{2. LLM-as-a-Judge Calibration}
+    \begin{itemize}
+        \item OpenAI o1 with few-shot examples
+        \item Agreement with human experts: $\kappa = 0.77$, Accuracy = 94\%
+    \end{itemize}
+    \vskip 0.3cm
+    
+    \textbf{3. Generalization Test (Out-of-Domain)}
+    \begin{itemize}
+        \item Tested on 2 \textit{unseen} frameworks (OpenManus, Magentic-One)
+        \item Tested on 2 \textit{unseen} benchmarks (MMLU, GAIA)
+        \item Still achieved $\kappa = 0.79$ without modification
+    \end{itemize}
+    \vskip 0.3cm
+    
+    \begin{alertblock}{Summary}
+        The taxonomy is \textbf{reproducible}, \textbf{scalable}, and \textbf{generalizable}.
+    \end{alertblock}
+\end{frame}
+
+
+\subsection{Core failures}  
+%\framecard{Core failures}
+% ============================================================
+% CORE IDEA: MAST TAXONOMY
+% ============================================================
+
+% Slide: MAST at a Glance
+\begin{frame}{Fail modes}
+    \begin{figure}
+        \hspace*{-1cm}
+        % Make sure the image is uploaded to the figs folder first!
+        \includegraphics[width=1.0\linewidth]{2021-beamer-1/figs/article1_MAS/Taxonomy.png}
+        \caption{}
+    \end{figure}
+\end{frame}
+
+\begin{frame}{Fail Categories: What vs.\ When}
+    \textbf{14 Failure Modes $\rightarrow$ 3 Categories, 1 to 1 correspond to execution stages}
+    \vskip 0.3cm
+
+    \setlength{\tabcolsep}{3pt}
+    \renewcommand{\arraystretch}{1.35}
+    \small
+    \begin{tabular}{|p{0.25\textwidth}|p{0.18\textwidth}|p{0.55\textwidth}|}
+        \hline
+        \textbf{Category } & \textbf{Main Stage} & \textbf{Problem} \\
+        \hline
+        \textbf{FC1: System Design} \newline (44.2\%)
+            & Pre-Execution
+            & Flaws in prompts, roles, architecture
+              \\
+        \hline
+        \textbf{FC2: IAA \newline Misalignment}  (32.3\%)
+            & Execution
+            & Bad interactions, coordination between agents \\
+        \hline
+        \textbf{FC3: Task Verification} \newline (23.5\%)
+            & Post-Execution
+            & Fails to check/catch errors before delivering output. \\
+        \hline
+    \end{tabular}
+\end{frame}
+
+% Slide: FC1 Deep Dive
+\begin{frame}{FC1: System Design Issues (44.2\%)}
+    \textbf{Root Cause:} Flaws in pre-execution design 
+    \vskip 0.3cm
+
+    \textbf{Top Offenders:}
+    \begin{itemize}
+        \item \textbf{Step Repetition (15.7\%):} Agents loop, repeating the same action endlessly.
+        \item \textbf{Unaware of Termination (12.4\%):} Agents don't know when to stop.
+        \item \textbf{Disobey Task Spec.\ (11.8\%):} Agents ignore explicit instructions.
+    \end{itemize}
+    \vskip 0.3cm
+
+    \begin{exampleblock}{Real Example (ChatDev)}
+        \small
+        Task: \textit{``Build a Wordle game with a random 5-letter word each day.''}\\[4pt]
+        Result: Agent hardcodes a fixed word list.\\
+        Even with a clearer prompt, the same mistake recurs.\\[4pt]
+        $\Rightarrow$ The \textbf{system design} cannot interpret specifications correctly.
+    \end{exampleblock}
+    \vskip 0.2cm
+
+    \begin{alertblock}{Insight 1}
+        MAS failure is \textbf{not} merely a model limitation.\\
+        A well-designed MAS improves performance \textbf{with the same underlying LLM}.
+    \end{alertblock}
+\end{frame}
+
+% Slide: FC2 Deep Dive
+\begin{frame}{FC2: Inter-Agent Misalignment (32.3\%)}
+    \textbf{Root Cause:} Breakdown in information flow and coordination \textit{between} agents.
+    \vskip 0.3cm
+
+    \textbf{Top Offenders:}
+    \begin{itemize}
+        \item \textbf{Reasoning-Action Mismatch (13.2\%):} Agent \textit{think} one thing but \textit{do} another.
+        \item \textbf{Task Derailment (7.4\%):} Agents lose focus and gradually deviate from the original objective.
+    \end{itemize}
+    \vskip 0.2cm
+
+    \begin{exampleblock}{Real Example: Information Withholding (FM-2.4)}
+        \small
+        \textbf{Phone Agent} knows the login requires a \texttt{phone\_number}, not an \texttt{email}.\\[3pt]
+        \textbf{Supervisor Agent} tries to log in with an email $\rightarrow$ fails repeatedly.\\[3pt]
+        Phone Agent \textbf{never communicates} the API requirement.\\[3pt]
+        $\Rightarrow$ Task fails due to a ``social'' breakdown, not a technical one.
+    \end{exampleblock}
+    \vskip 0.2cm
+
+    \begin{alertblock}{Insight 2}
+        Standardized communication protocols (e.g., MCP, A2A) are \textbf{insufficient}.\\
+        Agents lack \textbf{Theory of Mind} --- they cannot model what other agents need to know.
+    \end{alertblock}
+\end{frame}
+
+% Slide: FC3 Deep Dive
+\begin{frame}{FC3: Task Verification (23.5\%)}
+    \textbf{Root Cause:} Inadequate quality control before delivering the final output.
+    \vskip 0.3cm
+
+    \textbf{The Three Modes:}
+    \begin{itemize}
+        \item \textbf{Premature Termination (6.2\%):} Quitting before the job is done.
+        \item \textbf{No/Incomplete Verification (8.2\%):} Skipping checks entirely.
+        \item \textbf{Incorrect Verification (9.1\%):} Checking, but checking \textit{wrong}.
+    \end{itemize}
+    \vskip 0.3cm
+
+    \begin{exampleblock}{Real Example (ChatDev --- Chess Game)}
+        \small
+        Generated code \textbf{compiles} successfully $\rightarrow$ passes superficial check.\\[3pt]
+        But the chess rules are \textbf{wrong} at runtime.\\[3pt]
+        The verifier only checked ``does it compile?'' not ``does it play chess correctly?''
+    \end{exampleblock}
+    \vskip 0.2cm
+
+    \begin{alertblock}{Insight 3}
+        \textbf{Multi-level verification} is needed.\\
+        Sole reliance on final-stage, low-level checks (e.g., compilation) is inadequate.\\
+        Systems need checks for both \textit{low-level correctness} and \textit{high-level objectives}.
+    \end{alertblock}
+\end{frame}
+
+% Slide: The Unifying Message
+\begin{frame}{The Unifying Message}
+    \begin{center}
+        \large\textbf{``It's not the intelligence of the workers.\\[4pt]
+        It's the design of the organization.''}
+    \end{center}
+    \vskip 0.5cm
+
+    \begin{columns}
+        \begin{column}{0.55\textwidth}
+            \textbf{What people assumed:}\\[4pt]
+            ``MAS fail because LLMs aren't smart enough yet.''
+            \vskip 0.4cm
+
+            \textbf{What MAST reveals:}\\[4pt]
+            \begin{itemize}
+                \item 44\% of failures = bad \textbf{design}
+                \item 32\% of failures = bad \textbf{teamwork}
+                \item 24\% of failures = bad \textbf{quality control}
+            \end{itemize}
+            \vskip 0.3cm
+            All three are \textbf{organizational} problems, not intelligence problems.
+        \end{column}
+
+        \begin{column}{0.4\textwidth}
+            \begin{block}{}
+                    \begin{figure}
+                    \centering
+                    % Make sure the image is uploaded to the figs folder first!
+                    \includegraphics[width=0.8\linewidth]{2021-beamer-1/figs/article1_MAS/company.png}
+                    \caption{}
+                \end{figure}
+
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+
+\begin{frame}{Different Multi-Agent LLM Systems}
+    \begin{figure}
+        \hspace*{-1cm}
+        % Make sure the image is uploaded to the figs folder first!
+        \includegraphics[width=1.1\linewidth]{2021-beamer-1/figs/article1_MAS/LLM_Systems.png}
+        \caption{Distribution of failure in MAST-Data with MAST labels on total 210 traces}
+    \end{figure}
+\end{frame}
+
+% ============================================================
+% SECTION 5: TOWARDS BETTER MAS (2 slides)
+% ============================================================
+
+% Slide 1: Diagnosis
+\begin{frame}{What MAST-Data Reveals (\S5.1, Appendix F)}
+    \textbf{Every system has its own ``disease profile'' --- no one-size-fits-all fix.}
+    \vskip 0.3cm
+
+    \begin{columns}
+        \begin{column}{0.48\textwidth}
+            \textbf{System-specific patterns (Fig.~4):}
+            \begin{itemize}
+                \item AppWorld $\rightarrow$ Premature Termination
+                \item OpenManus $\rightarrow$ Step Repetition
+                \item HyperAgent $\rightarrow$ Step Repetition + Incorrect Verification
+            \end{itemize}
+            \vskip 0.3cm
+
+            \textbf{Model comparison (Appendix F):}\\
+            GPT-4o vs Claude-3.7 in MetaGPT:
+            \begin{itemize}
+                \item GPT-4o: \textbf{39\% fewer} FC1 failures
+                \item Both still fail heavily on FC3 (Verification)
+            \end{itemize}
+        \end{column}
+
+        \begin{column}{0.48\textwidth}
+            \textbf{Architecture comparison (Appendix F):}\\
+            MetaGPT vs ChatDev (same LLM):
+            \begin{itemize}
+                \item MetaGPT: \textbf{60--68\% fewer} FC1 \& FC2
+                \item MetaGPT: \textbf{1.56$\times$ more} FC3 than ChatDev
+            \end{itemize}
+            \vskip 0.2cm
+            $\Rightarrow$ Architecture involves \textbf{trade-offs}: MetaGPT's SOPs enforce roles; ChatDev's testing phase catches bugs.
+
+            \vskip 0.3cm
+            \begin{alertblock}{Key Claim}
+                Both LLM choice \textit{and} system design shape failures. Improving one alone is insufficient.
+            \end{alertblock}
+        \end{column}
+    \end{columns}
+    \vskip 0.2cm
+    \small
+    \textit{Caveat: Each system is tested on a different benchmark (Fig.~4), so these are failure profiles, not performance rankings.}
+\end{frame}
+
+
+% Slide 2: Treatment & Limits
+\begin{frame}{Can We Fix It? Evidence \& Limits (\S5.2--5.3, Appendix H)}
+    \begin{columns}
+        \begin{column}{0.52\textwidth}
+            \textbf{Case Study Results (Table 5):}
+            \vskip 0.15cm
+            \begin{table}
+                \centering
+                \scriptsize
+                \begin{tabular}{lcc}
+                    \toprule
+                    & \textbf{ChatDev} & \textbf{AG2 (GPT-4o)} \\
+                    & ProgramDev-v0 & GSM-Plus \\
+                    \midrule
+                    Baseline      & 25.0 & 84.25 \\
+                    Better prompt & 34.4 & 89.00 \\
+                    New topology  & \textbf{40.6} & 88.83 \\
+                    \bottomrule
+                \end{tabular}
+            \end{table}
+            \vskip 0.15cm
+            \begin{itemize}
+                \item Same LLM, changed design $\Rightarrow$ \textbf{+15.6\%} max
+                \item Topology change $>$ prompt change
+                \item MAST shows \textit{which} failure modes dropped and which \textit{trade-offs} appeared
+            \end{itemize}
+        \end{column}
+
+        \begin{column}{0.44\textwidth}
+            \textbf{The Central Argument:}\\
+            Failures are \textbf{organisational}, not merely model limits.
+
+            \vskip 0.3cm
+            \begin{alertblock}{But the honest limits:}
+                \begin{itemize}
+                    \item ChatDev still fails \textbf{60\%} of tasks at best
+                    \item AG2 + GPT-4 topology gain: $p = 0.4$ (\textbf{not significant})
+                    \item Authors admit: ``\textit{not all failure modes are resolved}''
+                    \item Fixes are model-dependent
+                \end{itemize}
+            \end{alertblock}
+            \vskip 0.2cm
+            \small
+            \textbf{Verdict:} MAST diagnoses well; it does not yet cure. Achieving reliability requires combinatorial changes (organisation + model).
+        \end{column}
+    \end{columns}
+\end{frame}
+
+
+

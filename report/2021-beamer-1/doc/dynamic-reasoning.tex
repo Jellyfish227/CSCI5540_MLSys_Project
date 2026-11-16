@@ -1,0 +1,193 @@
+% Exactly seven frames, including the cover. No overlays or appendix frames.
+
+% 1. Context. First posting: June 2025. Local paper: v2, January 2026.
+\begin{frame}[plain]
+  \vspace{0.25cm}
+  \includegraphics[width=1.0cm]{logo-cuhk}\hfill
+  {\small\color{CUHKdark}CSCI5540 Machine Learning Systems}
+  \vspace{0.65cm}
+
+  {\fontsize{27}{31}\selectfont\color{CUHKdark}
+    The Cost of\\Dynamic Reasoning\par}
+  \vspace{0.3cm}
+  {\large Demystifying AI Agents and Test-Time Scaling\\
+    from an AI Infrastructure Perspective\par}
+  \vspace{0.5cm}
+  {\small Jiin Kim, Byeongjun Shin, Jinha Chung, Minsoo Rhu\\KAIST\par}
+  \vspace{0.6cm}
+  \key{How much infrastructure does better reasoning require?}
+  \vfill
+  \source{First posted June 2025. This talk uses arXiv:2506.04301v2, January 2026.}
+\end{frame}
+
+
+
+% 2. Adapted from NotebookLM deck slide 5, with claims narrowed to the
+% single-turn ShareGPT baseline and the agent workflows studied in the paper.
+\begin{frame}{Chatbot turns and dynamic agent workflows}
+  \key{One user request can trigger many model and tool calls.}
+  \vspace{0.25cm}
+
+  \renewcommand{\arraystretch}{1.4}
+  \begin{tabularx}{\textwidth}{@{}p{2.6cm}YY@{}}
+    \toprule
+    & \textbf{Chatbot baseline} & \textbf{Dynamic agent}\\
+    \midrule
+    Next action & User supplies the next turn & Agent chooses tools and subsequent steps\\
+    Model calls & One call per request & Repeated calls within one request\\
+    Input context & Prompt and supplied history & Also accumulates reasoning and tool results\\
+    \bottomrule
+  \end{tabularx}
+  \vspace{0.3cm}
+
+  \textbf{Dynamic reasoning:} adaptively plan, use tools, observe results,
+  and revise the next action across multiple steps.
+  \vspace{0.25cm}
+
+  \textbf{System consequence:} serial dependencies and growing context
+  add work that a single model call cannot capture.
+  \vfill
+  \source{Paper \S II, Figs. 1--3. Comparison structure adapted from NotebookLM deck, slide 5.}
+\end{frame}
+
+% 3. NotebookLM slide 6 supplies the categories. Few-shot prompting is
+% prompt tuning, not a guarantee of increased total computation.
+\begin{frame}{Test-time scaling and the evaluation setup}
+  More computation during inference can improve task accuracy,
+  \key{without updating model weights}.
+  \vspace{0.2cm}
+
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabularx}{\textwidth}{@{}L{2.8cm}YL{3.8cm}@{}}
+    \toprule
+    \textbf{Control} & \textbf{What changes} & \textbf{Resource effect}\\
+    \midrule
+    Prompt examples & Add demonstrations & Longer input, possibly fewer steps\\
+    Reflection depth & Critique and retry (Reflexion) & More sequential calls\\
+    Parallel paths & Explore alternatives (LATS) & More concurrent calls and KV state\\
+    \bottomrule
+  \end{tabularx}
+  \vspace{0.25cm}
+
+  {\small
+  \textbf{Workflows:} CoT, ReAct, Reflexion, LATS, LLMCompiler.\\[0.12cm]
+  \textbf{Tasks:} QA, shopping, mathematics and coding. Pairings vary.\\[0.12cm]
+  \textbf{Setup:} Llama-3.1, 8B/1 A100 (default), 70B/8 A100s.
+  vLLM with prefix caching.}
+  \vfill
+  \source{Paper \S III, \S V, Tables I--II. Scaling categories adapted from NotebookLM deck, slide 6.}
+\end{frame}
+
+% 4. Vector crop of Fig. 16(a), with numbers from Section V-B.
+\begin{frame}{Accuracy gains face diminishing returns}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.40\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{fig16-reflexion}
+      \source{Fig. 16(a). Reflexion on HotpotQA.\\Legend: maximum reflection steps.}
+    \end{column}
+    \begin{column}{0.56\textwidth}
+      \key{The same accuracy gain becomes much more expensive.}
+      \vspace{0.3cm}
+
+      {\small\renewcommand{\arraystretch}{1.45}
+      \begin{tabularx}{\linewidth}{@{}Yrr@{}}
+        \toprule
+        & \textbf{Gain} & \textbf{Extra time}\\
+        \midrule
+        Early in scaling & +4 pp & 8.7 s\\
+        Later in scaling & +4 pp & 269.5 s\\
+        \bottomrule
+      \end{tabularx}}
+      \vspace{0.25cm}
+      \par\vspace{0.12cm}
+      About \key{31 times more marginal latency}.
+      \vspace{0.25cm}
+
+      Parallel search can shorten latency, but it also increases
+      concurrent resource demand.
+    \end{column}
+  \end{columns}
+  \vfill
+  \textbf{Design implication:} reasoning budgets need a stopping rule
+  that accounts for the value of additional computation.
+  \source{Paper \S V-B, Fig. 16. pp = percentage points. Parallel-search result is configuration-dependent.}
+\end{frame}
+
+% 5. Keep the original histogram, rather than NotebookLM's conceptual
+% TTFT scatter plot. This is end-to-end completion latency, not TTFT.
+\begin{frame}{Dynamic execution widens latency variation}
+  \begin{center}
+    \includegraphics[width=0.84\textwidth]{fig7-latency}
+  \end{center}
+  \vspace{0.05cm}
+  \begin{itemize}\spaceditems
+    \item Different tool waits and iteration counts make completion time vary.
+    \item Raising the iteration budget can worsen the tail after accuracy saturates.
+    \item Waiting on tools can leave the GPU idle. Inter-request concurrency
+          and prefix caching improve serving efficiency.
+  \end{itemize}
+  \vfill
+  \source{Paper Fig. 7: one request at a time, prefix caching enabled. Different workloads, not a matched-task comparison.\\
+    Budget effect: Fig. 14. Concurrency and cache effects: \S IV-C, Fig. 11.}
+\end{frame}
+
+% 6. Editable table reproduces the 70B rows in Table III. These are the
+% highest-accuracy agent configurations, not a typical-agent energy claim.
+\begin{frame}{Per-query energy becomes a capacity constraint}
+  \key{Accuracy-maximizing configurations consume more GPU energy.}
+  \par\vspace{0.25cm}
+  \renewcommand{\arraystretch}{1.5}
+  \begin{tabularx}{\textwidth}{@{}Yrrr@{}}
+    \toprule
+    \textbf{70B configuration} & \textbf{Accuracy} & \textbf{Wh/query} & \textbf{Energy ratio}\\
+    \midrule
+    ShareGPT baseline & --- & 2.55 & $1\times$\\
+    Reflexion, HotpotQA & 67\% & 348.41 & $136.5\times$\\
+    LATS, HotpotQA & 82\% & 158.48 & $62.1\times$\\
+    \bottomrule
+  \end{tabularx}
+  \vspace{0.25cm}
+
+  \textbf{Illustrative deployment scenario:} 71.4 million queries per day.
+  \[
+    P_{\mathrm{avg}} = E_{\mathrm{query}}\,
+      \frac{\text{queries per day}}{24\,\mathrm{h}}
+  \]
+  LATS implies about \key{471.5 MW} of average GPU power.
+  \vspace{0.2cm}
+
+  {\small Projection: GPU energy only, without batching amortization.}
+  \vfill
+  \source{Paper \S VI, Tables III--IV. Baseline and agents run different tasks. Agent points maximize accuracy in Fig. 17.}
+\end{frame}
+
+% 7. Paper evaluation and future work. Adaptive stopping is a research
+% direction, not a system implemented and validated by this paper.
+\begin{frame}{Compute-efficient agent design}
+  \key{A contribution: connect agent behavior to infrastructure cost.}
+  \vspace{0.2cm}
+  \begin{itemize}\spaceditems
+    \item Workflows that improve accuracy also change latency,
+          memory demand and serving behavior.
+    \item Unlike workflow optimizers such as LLMCompiler,
+          this study characterizes costs across agent designs.
+  \end{itemize}
+  \vspace{0.25cm}
+
+  \textbf{Scope of the evidence}
+  \begin{itemize}\spaceditems
+    \item Accuracy sweeps use 50 questions per design point.
+          Fixed Llama/A100 setups and unmatched tasks limit generalization.
+    \item The power projection depends on traffic and execution assumptions.
+  \end{itemize}
+  \vspace{0.25cm}
+
+  \textbf{Research direction}\par
+  Allocate reasoning budgets by task difficulty, route work to suitable
+  models, and schedule around tool waits and reusable context.
+  \par\vspace{0.25cm}
+  \key{When should an agent stop spending compute?}
+  \vfill
+  \source{Paper \S IV-C, \S V--VIII. Early stopping is a proposed direction, not an evaluated contribution.}
+\end{frame}

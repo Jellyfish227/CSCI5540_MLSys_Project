@@ -1,0 +1,31 @@
+# SGLang 0.1.5 at commit 501f94444529bad2ea944a42c7c38deae986b827
+# Python >= 3.8
+#
+# Install a CUDA torch wheel that matches the GPU machine before the editable
+# install below. The srt extra list is python/pyproject.toml at that commit.
+#
+#   pip install -e "third_party/sglang/python[srt]"
+#   pip install pandas numpy tqdm tiktoken
+#
+# vllm is the tokenizer import of bench_sglang.py (vllm.transformers_utils.tokenizer).
+# This stage does not run vLLM as a comparison system.
+
+# srt extra
+fastapi
+psutil
+rpyc
+torch
+uvloop
+uvicorn
+zmq
+vllm>=0.2.5
+interegular
+lark
+numba
+
+# base install and the benchmark scripts
+requests
+pandas
+numpy
+tqdm
+tiktoken

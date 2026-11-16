@@ -1,0 +1,220 @@
+\subsection{Introduction}
+\framecard{Introduction}
+
+\begin{frame}{Background}
+
+RAG has emerged as a fundamental paradigm for expanding the knowledge boundaries of LLM
+
+\vskip 0.4cm
+
+However, existing RAG frameworks focus exclusively on text-only knowledge while Real-world knowledge repositories usually contain:
+
+\vskip 0.4cm
+
+\begin{enumerate}
+    \item Textual content
+    \vskip 0.2cm
+    \item Visual elements
+    \vskip 0.2cm
+    \item Structured tables
+    \vskip 0.2cm
+    \item Mathematical expressions
+    \vskip 0.2cm
+    \item ......
+\end{enumerate}
+
+\end{frame}
+
+\begin{frame}{Challenges}
+
+Addressing multimodal RAG presents three fundamental technical challenges:
+
+\vskip 0.4cm
+
+\begin{enumerate}
+    \item Unified multimodal representation
+    \vskip 0.4cm
+    \item Structure-aware decomposition
+    \vskip 0.4cm
+    \item Cross-modal retrieval
+\end{enumerate}
+
+\end{frame}
+
+\begin{frame}{Contributions}
+
+\begin{enumerate}
+    \item RAG-Anything, a unified framework that reimagines multimodal knowledge representation and retrieval
+    \vskip 0.4cm
+    \item Dual-graph construction strategy
+    \vskip 0.4cm
+    \item Complementary knowledge graphs
+\end{enumerate}
+
+\end{frame}
+
+\subsection{Framework}
+\framecard{RAG-Anything Framework}
+
+\begin{frame}{Overview}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=1\linewidth]{2021-beamer-1//figs/rag_anything_framework.png}
+\end{figure}
+
+\end{frame}
+
+\begin{frame}{Multimodal Knowledge Unification}
+
+$\bm{\times}$ Simply parse documents into text segments
+
+\vskip 0.4cm
+
+$\bm{\checkmark}$ Decompose raw inputs into atomic knowledge units while preserving their structural context and semantic alignment
+
+\begin{equation}
+    k_i \xrightarrow{\text{Decompose}} \{ c_j = (t_j,x_j) \}_{j=1}^{n_i}
+\end{equation}
+
+\vskip 0.4cm
+
+$k_i$ - A knowledge source
+
+$c_j$ - A content unit
+
+$t_j$ - A modality type, e.g. text, image, table...
+
+$x_j$ - Raw content
+
+\vskip 0.4cm
+
+RAG-Anything leverages specialized parsers for different content types
+
+\end{frame}
+
+\begin{frame}{Dual-graph Construction}
+
+A single unified graph often risks overlooking modality-specific structural signals
+
+\vskip 0.6cm
+
+RAG-Anything introduces a dual-graph construction strategy:
+\vskip 0.4cm
+\begin{itemize}
+    \item \textbf{Text-based Knowledge Graph}: use established text-centric extraction pipelines~(similar to LightRAG and GraphRAG)
+    \vskip 0.4cm
+    \item \textbf{Cross-Modal Knowledge Graph}: faithfully ground non-textual modalities within their contextual environment.
+\end{itemize}
+
+\end{frame}
+
+\begin{frame}{Cross-Modal Knowledge Graph}
+
+RAG-Anything derives two complementary textual representations from each non-textual content unit, using multimodal LLMs:
+
+\vskip 0.4cm
+
+\begin{itemize}
+    \item \textbf{detailed description} $d_j^{\text{chunk}}$: optimized for cross-modal retrieval
+    \vskip 0.4cm
+    \item \textbf{entity summary} $e_j^{\text{entity}}$: key attributes such as entity name, type, and description for graph construction
+\end{itemize}
+
+\vskip 0.4cm
+
+Building on these textual representations, RAG-Anything constructs the graph structure using non-text units as anchor points
+
+\end{frame}
+
+\begin{frame}{Cross-Modal Knowledge Graph}
+
+For each non-textual unit $c_j$, the graph extraction routine $R(\cdot)$ processes its description $d_j^{\mathrm{chunk}}$ to identify fine-grained entities and relations:
+\begin{equation}
+    ( \mathcal{V}_j , \mathcal{E}_j ) = R ( d _ { j } ^ { \mathrm { c h u n k } } ) 
+\end{equation}
+
+$\mathcal V_j$ and $\mathcal E_j$ denote the sets of intra-chunk entities and their relations, respectively.
+
+\vskip 0.6cm
+
+Each $c_j$ is associated with a multimodal entity node $v_j^{\mathrm{mm}}$ that serves as an \textbf{anchor} for its intra-chunk entities through explicit \texttt{belongs\_to} edges:
+    
+\begin{equation}
+    \tilde{V} = \{v_j^{\text{mm}}\}_j \cup \bigcup_j \mathcal{V}_j
+\end{equation}
+
+\begin{equation}
+    \tilde{E} = \bigcup_j \mathcal{E}_j \cup \bigcup_j \{(u{ \xrightarrow{\text{belongs to}}} v_j^{\text{mm}}) : u \in \mathcal{V}_j\}
+\end{equation}
+    
+\end{frame}
+
+\begin{frame}{Text-based Knowledge Graph}
+
+For text modality chunks, RAG-Anything constructs a traditional text-based knowledge graph following established methodologies similar to LightRAG and GraphRAG
+    
+\end{frame}
+
+\begin{frame}{Graph Fusion and index Creation}
+
+Integrate two knowledge graph to create a unified representation:
+
+\begin{enumerate}
+    \item \textbf{Entity Alignment and Graph Fusion} \\
+        \begin{itemize}
+            \item Entity names - primary matching keys 
+            \item A comprehensive knowledge graph $\mathcal{G}=(\mathcal{V}, \mathcal{E})$
+        \end{itemize} 
+
+    \item \textbf{Dense Representation Generation} \\
+    Encode dense representations for all entities in the fused graph, relationships, and atomic content chunks across modalities using an appropriate encoder：
+        \begin{align}
+        \mathcal{T} = {\text{emb}(s) : s \in \mathcal{V} \cup \mathcal{E} \cup {c_j}_{j}},
+        \end{align}
+    $\mathcal{T}$ - a comprehensive embedding table 
+
+    \item \textbf{Complete retrieval index}: $\mathcal{I} = (\mathcal{G}, \mathcal{T})$
+\end{enumerate}
+
+\end{frame}
+
+\begin{frame}{Cross-modal Hybrid Retrieval}
+    \begin{enumerate}
+        \item \textbf{Modality-Aware Query Encoding}: extract potential modality preferences
+        \item \textbf{Hybrid Knowledge Retrieval Architecture}
+            \begin{itemize}
+                \item \textbf{Structural Knowledge Navigation} \\
+                % \begin{itemize}
+                %     \item Keyword-based retrieval often fails to identify knowledge connected through intermediate entities or cross-modal relationships
+                    % \item Employ keyword matching and entity recognition to locate relevant graph components and perform strategic neighborhood expansion
+                % \end{itemize}
+                Leverage explicit connections in a knowledge graph to perform multi-hop reasoning and retrieve contextually related information
+                \item \textbf{Semantic Similarity Matching} \\
+                Complement structural navigation by using vector similarity search to find semantically relevant knowledge that lacks explicit connections in the graph
+            \end{itemize}
+        \item \textbf{Candidate Pool Unification}
+            \begin{itemize}
+                \item \textbf{Multi-Signal Fusion Scoring} \\
+                Combine structural importance, semantic similarity, and modality preferences to rank the final retrieval candidates
+                \item \textbf{Hybrid Retrieval Integration} \\
+                Leverage the complementary strengths of both knowledge graphs and dense representations
+            \end{itemize}
+    \end{enumerate}
+\end{frame}
+
+\begin{frame}{From Retrieval to Synthesis}
+    How to combine retrieved multimodal knowledge into comprehensive and evidence-based responses?
+    \begin{enumerate}
+        \item \textbf{Building Textual Context} \\
+        Concatenate textual representations of all retrieved components with appropriate delimiters
+
+        \item \textbf{Recovering Visual Content} \\
+        Dereference visual chunks back to $\mathcal{V}^{\star}(q)$
+        \begin{align}
+        \text{Response} = \text{VLM}(q, \mathcal{P}(q), \mathcal{V}^{\star}(q)),
+        \end{align}
+
+        VLM integrates information from query, textual context, and visual content
+    \end{enumerate}
+\end{frame}

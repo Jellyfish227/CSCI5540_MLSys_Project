@@ -1,0 +1,242 @@
+% Continuation of the DSec reading. The eight speaker notes total 10 minutes.
+\subsection{DSec in training and follow-up projects}
+\begingroup
+\newcommand{\impactRef}[2]{\href{#1}{\textcolor{black!65}{#2}}}
+\newcommand{\impactDSec}[1]{\impactRef{https://arxiv.org/pdf/2609.22978v1}{DSec, #1}}
+\newcommand{\impactFlash}[1]{\impactRef{https://arxiv.org/pdf/2609.19969v1}{V4.1-Flash, #1}}
+\newcommand{\impactSources}[1]{\vfill\source{#1}}
+
+\begin{frame}[t]{DeepSeek-V4.1-Flash trained with DSec}
+  \key{The model}\par\smallskip
+  V4.1-Flash is a multimodal mixture-of-experts model. It can work on
+  a codebase over many turns, using each tool result to choose its next action.
+
+  \vspace{0.55cm}
+  \key{Where DSec enters}\par\smallskip
+  During reinforcement learning (RL), each attempt needs a working copy of
+  the task. DSec supplies that environment and keeps it alive between turns.
+
+  \vspace{0.55cm}
+  \key{Production use before publication}\par\smallskip
+  DeepSeek submitted the model report on 17 September 2026 and the DSec
+  paper on 19 September. Both reports describe a system already in use.
+
+  \impactSources{\impactFlash{abstract and \S5.1.3, pp.~27--28};
+    \impactDSec{\S6, p.~17}. Dates are arXiv v1 submissions.}
+  \note{1:00. The preceding slide asked what DSec's experiments establish.
+    The model report supplies a different kind of evidence, a named training
+    workload. The DSec authors say it served the sandbox workloads for RL
+    training and evaluation from V3.2 through V4.1. The Flash report describes
+    how DeepSeek used that platform for a new generation. This makes Flash
+    a first-party deployment and co-design example. Publication order matters
+    if someone asks whether the Flash team took inspiration from the paper.}
+\end{frame}
+
+\begin{frame}[t]{One V4.1-Flash training rollout}
+  \smallskip
+  \begin{tabularx}{\linewidth}{@{}L{3.35cm}Y@{}}
+    \toprule
+    \key{Where it runs} & \key{What happens on a coding task}\\
+    \midrule
+    Agent sandbox on DSec &
+      The harness gives the model tools. The model edits a file, runs tests
+      and observes the result in the same workspace.\\[0.26cm]
+    Worker on DSec &
+      The worker coordinates the attempt and translates its interactions
+      into a common record called a trajectory.\\[0.26cm]
+    RL framework &
+      A verifier scores the result. The GPU trainer uses trajectories and
+      rewards to update the model.\\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.4cm}
+  \key{If GPU training stops mid-task,} DSec retains the worker and sandbox
+  state. The trainer can reconnect to the same attempt.
+  \impactSources{\impactFlash{\S5.1.2, pp.~26--27};
+    \impactDSec{\S1, p.~2 and \S\S6.2--6.3, pp.~17--18}.}
+  \note{1:40. Suppose the GPU job loses its slot just after a test finishes.
+    Earlier, the workspace survived but the agent loop was in the GPU pod.
+    Recovery reconciled command logs with the workspace. Starting with V4.1,
+    DSec hosts both the agent sandbox and the separate rollout worker.
+    Together they retain the complete rollout state. The framework can ask
+    DSec to pause a job's sandboxes and reclaim memory. When GPUs return,
+    the trainer reconnects without replaying past commands. In evaluation the
+    verifier's result measures performance, and the model weights stay fixed.}
+\end{frame}
+
+\begin{frame}[t]{DeepSeek Harness runs the agent loop}
+  DeepSeek Harness (DSH) is open-source software that connects a model to
+  tools. In a coding session, it sends the model's request to a tool and
+  feeds the result back into the conversation.
+
+  \vspace{0.6cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \key{Inside the harness}\par\smallskip
+      Cordis manages plugins. It tracks the effects a plugin registers so
+      it can undo them on removal. A dependent plugin activates when its
+      required service is available.
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \key{Inside a training sandbox}\par\smallskip
+      DSec can package DSH and its tools in a separate toolkit layer.
+      A new harness version can use the same base OS and repository
+      workspace.
+    \end{column}
+  \end{columns}
+
+  \impactSources{\impactRef{https://github.com/deepseek-ai/deepseek-harness}{DeepSeek Harness README};
+    \impactRef{https://arxiv.org/abs/2608.25512v1}{Shi et al., Cordis, abstract and \S1.2.2};
+    \impactDSec{\S4.2, p.~10 and \S6.2, p.~18}.}
+  \note{1:10. A harness is the software surrounding the model during an
+    interaction. The paper supplied for DSH is about Cordis, the plugin
+    framework that DSH's own README identifies. For instance, a plugin
+    can register a tool and have that registration cleaned up when unloaded.
+    DSec assembles files and dependencies for a sandbox. The DSec paper
+    explicitly names DSH as both an example toolkit and a scaffold in the
+    agent sandbox. DSH also runs locally. A public DSH installation alone
+    tells us nothing about its use of DeepSeek's sandbox service.}
+\end{frame}
+
+\begin{frame}[t]{What changes when the harness changes?}
+  DeepSeek trained V4.1-Flash with several tool interfaces. The DSec
+  worker converts their different interaction formats into trajectories
+  the same trainer can consume.
+
+  \vspace{0.4cm}
+  \begin{tabularx}{\linewidth}{@{}L{2.3cm}Y@{}}
+    \toprule
+    \key{DSH mode} & \key{What the model can call}\\
+    \midrule
+    Minimal  & A single shell tool.\\[0.22cm]
+    Standard & Individual functions, including web search and fetch.\\[0.22cm]
+    PTC      & Programmatic tool calling. The model can call tools through
+               TypeScript code.\\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.4cm}
+  The model report shows RL with Minimal alone, and a separate run mixing
+  Standard and PTC with OpenCode and Pi.
+  \impactSources{\impactFlash{\S5.1.2, Figs.~7--8, pp.~27--28 and Appendix~B.1}.}
+  \note{1:10. Imagine two harnesses responding to the same request to
+    inspect a repository. One might expose a shell and the other a file tool.
+    The model sees different tool names and return formats. The common
+    worker interface lets both supply a training record. PTC means
+    programmatic tool calling. In the report's stated evaluation setup,
+    Standard initially exposes 26 function tools, while PTC exposes 24
+    underlying tools through TypeScript. These counts describe the tested
+    configurations. Figures 7 and 8 separately establish their use in RL.}
+\end{frame}
+
+\begin{frame}[t]{DeepSWE scores during multi-harness training}
+  \centering
+  \includegraphics[width=0.90\linewidth]{assets/dsec/v41-flash-figure-8.pdf}\par
+  \raggedright
+  \smallskip
+  \key{Right panel.} With DSH, OpenCode and Pi in the training mix, average
+  first-attempt success on DeepSWE v1.1 rose from about 37\% to 63\%.
+  \par\smallskip
+  All runs used DSec. The curves measure progress during RL and leave
+  DSec's contribution to accuracy open.
+  \impactSources{\impactFlash{\S5.1.2, Fig.~8, p.~28}. Solid curves show pass@1.
+    Dashed curves show output tokens.}
+  \note{1:30. Start with the right panel. The horizontal axis is cumulative
+    RL steps and the left vertical axis is DeepSWE v1.1 pass@1. The second
+    axis is output length. The bold curves are averages and the pale curves
+    are individual scaffolds. The breaks mark successive training runs
+    after checkpoint merging and reinitialization. The left panel repeats
+    the idea across versions of Claude Code. All runs use the platform,
+    so the figure establishes that DSec supported joint training.
+    A separate comparison would be needed to attribute accuracy gains to it.}
+\end{frame}
+
+\begin{frame}[t]{How many live containers could one node support?}
+  The V4.1-Flash team compared how densely it could pack containers
+  before end-to-end performance began to degrade.
+
+  \vspace{0.55cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      {\huge\bfseries\color{CUHKdark}$\sim$1,000\par}
+      \smallskip Live containers per physical node before the change.
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      {\huge\bfseries\color{CUHKdark}$>$2,500\par}
+      \smallskip Live containers per physical node with each worker VM
+      bound to a local memory domain.
+    \end{column}
+  \end{columns}
+
+  \vspace{0.6cm}
+  \key{What changed.} Each VM's containers use CPUs and memory in the same
+  NUMA domain. This contains memory pressure and limits kernel contention.
+  \impactSources{\impactFlash{\S5.1.3, p.~28}. The authors report comparable workload configurations.}
+  \note{1:05. NUMA means non-uniform memory access. Each domain groups
+    CPUs with nearby memory. DeepSeek partitioned the machine and bound
+    each worker VM to one of those domains. The numbers compare a threshold
+    under comparable workloads. The metric is specific to container density.
+    Model accuracy and training speed would each need their own comparison.}
+\end{frame}
+
+\begin{frame}[t]{DSec storage code in AgentENV}
+  \key{What DeepSeek shared}\par\smallskip
+  DeepSeek contributed to a Rust port of OverlayBD and published its
+  userspace block-device library (ublk). Together they let a microVM
+  fetch disk-image blocks as it needs them.
+
+  \vspace{0.55cm}
+  \key{Where the code appears}\par\smallskip
+  The DSec paper links to the storage code in AgentENV. AgentENV documents
+  both OverlayBD and ublk in its own platform for running agent environments.
+
+  \vspace{0.55cm}
+  \key{How far the evidence reaches}\par\smallskip
+  AgentENV reports powering Kimi K3's agentic RL. The documented connection
+  to DSec is the shared storage implementation.
+  \impactSources{\impactDSec{\S7, p.~20};
+    \impactRef{https://github.com/kvcache-ai/AgentENV/tree/main/storage/overlaybd}{AgentENV storage source};
+    \impactRef{https://github.com/kvcache-ai/AgentENV}{AgentENV project README}.}
+  \note{1:05. A project can reuse code from one layer without adopting a
+    complete sandbox service. Here the paper links to the exact directory
+    in another project's repository. DeepSeek says it contributed to the Rust
+    port of OverlayBD, which narrows the code attribution. AgentENV describes
+    running Firecracker environments and loading images on demand. Its README
+    names Kimi K3 as a workload. The sources establish AgentENV's role in Kimi
+    and identify the storage code the two infrastructure projects share.}
+\end{frame}
+
+\begin{frame}[t]{OpenDsec explicitly builds on the DSec paper}
+  On 24 October 2026, Kernflux described OpenDsec as its independent
+  implementation of the published design. The team wrote its own code.
+
+  \vspace{0.5cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \key{Designs it carried over}\par\smallskip
+      OpenDsec loads image layers on demand. It can also pause and resume
+      all the sandboxes for one training task together.
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \key{A choice it changed}\par\smallskip
+      DeepSeek serves image data from 3FS. OpenDsec supports shared
+      filesystems such as NFS and CephFS so teams can use existing storage.
+    \end{column}
+  \end{columns}
+
+  \vspace{0.55cm}
+  OpenDsec gives us both an explicit credit to the paper and public code
+  showing which ideas another team implemented.
+  \impactSources{\impactRef{https://kernflux.github.io/en/blog/posts/opendsec-open-source}{Kernflux, 24 Oct 2026, Where the design comes from};
+    \impactRef{https://github.com/Kernflux/opendsec}{OpenDsec repository}.}
+  \note{1:20. Asked for a follow-up inspired by the paper, lead with this
+    example. The project names its source, identifies design choices it
+    borrowed, and explains a deliberate departure. The October release also
+    comes after both September reports. The model and DSH supply evidence
+    about work already running at DeepSeek. Flash is the model, DSH is one
+    harness used to train it, DSec hosts the rollout, and OpenDsec independently
+    implemented ideas from the published infrastructure design.}
+\end{frame}
+
+\endgroup
