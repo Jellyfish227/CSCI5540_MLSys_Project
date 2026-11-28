@@ -126,6 +126,7 @@ class LiveRun:
         self._run_phase(spec, "warmup")
         self._wait_down(spec.port)
         info = self._run_phase(spec, "measure")
+        self._wait_down(spec.port)
         reported = info.get("model_path")
         if reported != spec.model_path:
             raise PairMismatch(["model"])
@@ -181,20 +182,33 @@ class LiveRun:
     def _stop(self) -> None:
         proc = self.proc
         self.proc = None
-        if proc is None or proc.poll() is not None:
+        if proc is None:
             return
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
-        try:
-            proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
+        pgid = proc.pid
+        if proc.poll() is None:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                os.killpg(pgid, signal.SIGTERM)
             except ProcessLookupError:
                 return
-            proc.wait(timeout=10)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(pgid, signal.SIGKILL)
+                except ProcessLookupError:
+                    return
+                proc.wait(timeout=10)
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.5)
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
     def _wait_ready(self, spec: TrialSpec) -> dict:
         deadline = time.time() + self.ready_timeout

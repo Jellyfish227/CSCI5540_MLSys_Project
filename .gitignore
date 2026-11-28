@@ -1,4 +1,7 @@
 third_party/
+.cache/
+.conda/
+models/
 __pycache__/
 *.pyc
 results/logs/*

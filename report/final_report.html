@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CSCI5540 Final Report — KV Cache Reuse in LLM Serving &amp; Agent-Aware Admission</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-alt: #f1f5f9;
+    --border: #e2e8f0;
+    --ink: #0f172a;
+    --muted: #475569;
+    --accent: #1d4ed8;
+    --accent-soft: #dbeafe;
+    --green: #15803d;
+    --green-soft: #dcfce7;
+    --amber: #b45309;
+    --amber-soft: #fef3c7;
+    --red: #b91c1c;
+    --red-soft: #fee2e2;
+    --slate: #64748b;
+    --purple: #6d28d9;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 4px 16px rgba(15, 23, 42, 0.04);
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", "PingFang SC", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.62;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.88em;
+    background: var(--surface-alt);
+    padding: 0.12em 0.36em;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 16px 18px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-size: 0.86rem;
+    line-height: 1.5;
+  }
+  pre code { background: none; border: none; color: inherit; padding: 0; }
+
+  /* Top sticky nav */
+  .topnav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+  }
+  .topnav-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 56px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .brand span { color: var(--accent); }
+  .navlinks {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .navlinks a {
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: var(--muted);
+    padding: 6px 10px;
+    border-radius: 7px;
+  }
+  .navlinks a:hover { background: var(--surface-alt); color: var(--ink); text-decoration: none; }
+
+  /* Hero */
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 55%, #1d4ed8 100%);
+    color: #f8fafc;
+    padding: 52px 24px 44px;
+  }
+  .hero-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+  }
+  .eyebrow {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.2);
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    letter-spacing: 0.02em;
+    margin-bottom: 14px;
+  }
+  .hero h1 {
+    margin: 0 0 12px;
+    font-size: clamp(1.7rem, 3.1vw, 2.55rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    max-width: 960px;
+  }
+  .hero-sub {
+    margin: 0 0 22px;
+    font-size: 1.02rem;
+    color: #cbd5e1;
+    max-width: 880px;
+  }
+  .team-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 0.85rem;
+    color: #e2e8f0;
+    margin-bottom: 26px;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+  }
+  .kpi-card {
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .kpi-val { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.02em; color: #fff; }
+  .kpi-lbl { font-size: 0.82rem; color: #cbd5e1; margin-top: 3px; }
+
+  /* Main container */
+  main {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 28px 24px 80px;
+  }
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 28px 30px;
+    margin-bottom: 24px;
+  }
+  section h2 {
+    margin: 0 0 6px;
+    font-size: 1.42rem;
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sec-tag {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .sec-desc {
+    color: var(--muted);
+    margin: 0 0 20px;
+    font-size: 0.95rem;
+  }
+  h3 {
+    margin: 22px 0 10px;
+    font-size: 1.08rem;
+    color: var(--ink);
+  }
+
+  /* Callouts */
+  .callout {
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 16px 0;
+    border-left: 4px solid var(--accent);
+    background: var(--surface-alt);
+    font-size: 0.92rem;
+  }
+  .callout.green { border-left-color: var(--green); background: #f0fdf4; }
+  .callout.amber { border-left-color: var(--amber); background: #fffbeb; }
+  .callout.red { border-left-color: var(--red); background: #fef2f2; }
+  .callout strong { color: var(--ink); }
+
+  /* Badges */
+  .badge {
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .badge.green { background: var(--green-soft); color: var(--green); }
+  .badge.amber { background: var(--amber-soft); color: var(--amber); }
+  .badge.red { background: var(--red-soft); color: var(--red); }
+  .badge.blue { background: var(--accent-soft); color: var(--accent); }
+  .badge.gray { background: var(--surface-alt); color: var(--muted); }
+
+  /* Tabs / controls */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 18px;
+  }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--muted);
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tab-btn:hover { background: #e2e8f0; color: var(--ink); }
+  .tab-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  /* Charts & layouts */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+    gap: 18px;
+    margin: 16px 0;
+  }
+  .chart-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    background: #fff;
+  }
+  .chart-title {
+    font-weight: 700;
+    font-size: 0.94rem;
+    margin: 0 0 4px;
+  }
+  .chart-sub {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin: 0 0 12px;
+  }
+  .chart-card svg { width: 100%; height: auto; display: block; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; margin: 14px 0; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+  }
+  th, td {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: middle;
+  }
+  th {
+    background: var(--surface-alt);
+    font-weight: 700;
+    color: var(--muted);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:hover td { background: #f8fafc; }
+  tr.highlight td { background: #f0fdf4; font-weight: 600; }
+
+  /* Raw explorer */
+  .filter-bar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 12px 0;
+    align-items: center;
+  }
+  .filter-bar input, .filter-bar select {
+    padding: 7px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.86rem;
+    background: #fff;
+    color: var(--ink);
+  }
+  .filter-bar input { min-width: 260px; flex: 1; }
+  .scroll-table { max-height: 440px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .scroll-table th { position: sticky; top: 0; z-index: 2; }
+
+  /* Cards row */
+  .insight-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    margin: 16px 0;
+  }
+  .insight-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    background: var(--surface-alt);
+  }
+  .insight-card h4 { margin: 0 0 6px; font-size: 0.95rem; }
+  .insight-card p { margin: 0; font-size: 0.86rem; color: var(--muted); }
+
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.83rem;
+    padding: 20px 24px 40px;
+  }
+  @media (max-width: 720px) {
+    .grid-2 { grid-template-columns: 1fr; }
+    section { padding: 20px 18px; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="topnav">
+  <div class="topnav-inner">
+    <div class="brand">CSCI5540 · <span>KV Cache Reuse &amp; Agent Admission</span></div>
+    <div class="navlinks">
+      <a href="#overview">Overview</a>
+      <a href="#stage1">Stage 1: Reproduction</a>
+      <a href="#stage2">Stage 2: Agent Diagnosis</a>
+      <a href="#stage3">Stage 3: Admission Policy</a>
+      <a href="#analysis">Systems Insights</a>
+      <a href="#explorer">Raw Data (211 Runs)</a>
+      <a href="#repro">Reproducibility</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="hero-inner">
+    <div class="eyebrow">CSCI5540 Machine Learning Systems · CUHK Fall 2026 · Final Project Report</div>
+    <h1>Reproducing KV Cache Reuse in LLM Serving and Exploring Agent-Aware Improvements</h1>
+    <p class="hero-sub">
+      A rigorous three-stage empirical study built strictly on pinned upstream <strong>SGLang v0.1.5</strong> (commit <code>501f9444</code>, zero custom cache/kernel rewrites): reproducing RadixAttention (Stage 1), diagnosing capacity-induced LRU prefix thrashing in multi-turn LLM agents (Stage 2), and evaluating a lightweight age-capped prefix-aware front-end admission policy (Stage 3).
+    </p>
+    <div class="team-bar">
+      <span><strong>Group 7:</strong> Ge Ziang (1155250515)</span>
+      <span>Xiong Xinzhuang (1155214758)</span>
+      <span>Ye Sing Sen (1155193967)</span>
+      <span>Yu Ching Hei (1155193237)</span>
+      <span>Zhou Zebang (1155273140)</span>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-val">211 Trials</div>
+        <div class="kpi-lbl">Real A100 80GB hardware runs (48 Stage 1 + 100 Stage 2 + 63 Stage 3)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">60.4% – 98.1%</div>
+        <div class="kpi-lbl">Stage 1 RadixCache hit rates (all inside paper Fig. 13 50%–99% band)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">91.0% → 0.7%</div>
+        <div class="kpi-lbl">Stage 2 LRU thrashing cliff as distinct prefixes grow g=1 → g=24</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">84.6% Hit · 0 OOM</div>
+        <div class="kpi-lbl">Stage 3 prefix-age admission on A10G-budget KV (13.0× lower p50 TTFT vs FCFS; stock LPM OOM'd 3/3)</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- OVERVIEW -->
+<section id="overview">
+  <h2><span class="sec-tag">01</span> Executive Overview &amp; Methodology</h2>
+  <p class="sec-desc">
+    Every experiment follows our proposal's staged discipline: pin the upstream runtime, measure real hardware honestly (labeling adaptations explicitly), diagnose a concrete bottleneck from measured rows before attempting an improvement, and report both gains and fairness/applicability limits.
+  </p>
+
+  <!-- Architecture / Stage Gate SVG -->
+  <div class="chart-card" style="margin-bottom:18px;">
+    <div class="chart-title">Three-Stage Research Pipeline &amp; Verified Gate Flow</div>
+    <div class="chart-sub">All three stages execute against the same pinned SGLang v0.1.5 server (<code>501f9444</code>) on single-GPU FP16 Llama-2-7B-Chat.</div>
+    <svg viewBox="0 0 1060 155" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+        </marker>
+      </defs>
+      <!-- Stage 1 -->
+      <rect x="12" y="22" width="225" height="106" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2"/>
+      <text x="26" y="46" font-size="12" font-weight="700" fill="#1d4ed8">STAGE 1 · RQ1 REPRODUCTION</text>
+      <text x="26" y="68" font-size="12" fill="#0f172a">4 upstream workloads × on/off</text>
+      <text x="26" y="86" font-size="12" fill="#0f172a">p=64 &amp; p=1 × 3 repeats (48 rows)</text>
+      <text x="26" y="108" font-size="11" font-weight="700" fill="#15803d">✓ Done · Adapted (A100 80GB)</text>
+
+      <line x1="237" y1="75" x2="275" y2="75" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+      <!-- Stage 2 -->
+      <rect x="280" y="22" width="245" height="106" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="2"/>
+      <text x="294" y="46" font-size="12" font-weight="700" fill="#b45309">STAGE 2 · RQ2 AGENT DIAGNOSIS</text>
+      <text x="294" y="68" font-size="12" fill="#0f172a">Exact-prefix replay + tool delays</text>
+      <text x="294" y="86" font-size="12" fill="#0f172a">7 controlled sweeps (100 rows)</text>
+      <text x="294" y="108" font-size="11" font-weight="700" fill="#15803d">✓ Done · LRU Thrashing Cliff Found</text>
+
+      <line x1="525" y1="75" x2="565" y2="75" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+      <!-- Gate -->
+      <polygon points="642,18 714,75 642,132 570,75" fill="#f0fdf4" stroke="#15803d" stroke-width="2"/>
+      <text x="642" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="#15803d">GATE</text>
+      <text x="642" y="82" text-anchor="middle" font-size="10.5" fill="#0f172a">Named Bottleneck</text>
+      <text x="642" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#15803d">PASSED</text>
+
+      <line x1="714" y1="75" x2="756" y2="75" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+      <!-- Stage 3 -->
+      <rect x="762" y="22" width="286" height="106" rx="10" fill="#f0fdf4" stroke="#15803d" stroke-width="2"/>
+      <text x="776" y="46" font-size="12" font-weight="700" fill="#15803d">STAGE 3 · RQ3 ADMISSION POLICY</text>
+      <text x="776" y="68" font-size="12" fill="#0f172a">Age-capped prefix-aware front-end</text>
+      <text x="776" y="86" font-size="12" fill="#0f172a">4-way comp + age ablation (63 rows)</text>
+      <text x="776" y="108" font-size="11" font-weight="700" fill="#15803d">✓ Accepted · Gains + Boundary Proven</text>
+    </svg>
+  </div>
+
+  <h3>Pinned Platform, Provenance &amp; Honest Adaptation Disclosure</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Component</th>
+          <th>Paper Target (SGLang NeurIPS '24)</th>
+          <th>Measured Setup (All 211 Runs)</th>
+          <th>Classification</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Serving Engine</strong></td>
+          <td>SGLang v0.1.5 (RadixAttention, default <code>lpm</code>)</td>
+          <td>Upstream <code>sgl-project/sglang</code> pinned at <code>501f94444529bad2ea944a42c7c38deae986b827</code> (<code>sglang==0.1.5</code>)</td>
+          <td><span class="badge green">Exact Pin</span></td>
+        </tr>
+        <tr>
+          <td><strong>Model &amp; Precision</strong></td>
+          <td><code>meta-llama/Llama-2-7b-chat-hf</code>, FP16</td>
+          <td>Local snapshot of <code>NousResearch/Llama-2-7b-chat-hf</code> (<code>351844e7...</code>, identical Llama-2 7B FP16 weights/tokenizer; Meta repo HTTP 401 gated)</td>
+          <td><span class="badge amber">Adapted</span></td>
+        </tr>
+        <tr>
+          <td><strong>GPU / Parallelism</strong></td>
+          <td>1× NVIDIA A10G (24 GB, ~16K KV tokens), TP=1</td>
+          <td>1× NVIDIA A100 80GB PCIe (TP=1); Stage 2/3 emulate A10G KV capacity via <code>--mem-fraction-static 0.26</code> (<code>16,075</code> KV tokens) &amp; <code>0.24</code> (<code>12,846</code> tokens)</td>
+          <td><span class="badge amber">Adapted</span></td>
+        </tr>
+        <tr>
+          <td><strong>Runtime Stack</strong></td>
+          <td>PyTorch + vLLM tokenizer + default kernel</td>
+          <td>Repo-local Conda Python <code>3.10.22</code>, <code>torch==2.1.2+cu121</code>, <code>vllm==0.2.7</code>, <code>transformers==4.37.2</code>, <code>triton==2.1.0</code>, <code>tiktoken==0.14.0</code></td>
+          <td><span class="badge blue">Recorded</span></td>
+        </tr>
+        <tr>
+          <td><strong>Trial Isolation</strong></td>
+          <td>Clean prefix state between trials</td>
+          <td>Separate warmup process + brand-new SGLang process (empty radix tree) for every single measured run; <code>--stream-interval 1</code> in Stage 2/3 for exact TTFT</td>
+          <td><span class="badge green">Verified</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- STAGE 1 -->
+<section id="stage1">
+  <h2><span class="sec-tag">02</span> Stage 1: Adapted Reproduction of SGLang RadixAttention (RQ1)</h2>
+  <p class="sec-desc">
+    48 measured runs (4 upstream workloads × <code>reuse_on_lpm</code> vs. <code>--model-mode no-cache</code> × <code>--parallel 64 / 1</code> × 3 independent repeats). All bars are honestly labeled <strong>adapted</strong>; paper cross-system ratios (6.4×, 3.7×, 5×) are displayed separately as <strong>adapted context</strong>.
+  </p>
+
+  <div class="tabs" id="s1-tabs">
+    <button class="tab-btn active" data-par="64">Throughput Mode (--parallel 64 · Fig. 5 / 8c / 13 / Blog 1)</button>
+    <button class="tab-btn" data-par="1">Latency Mode (--parallel 1 · Fig. 6)</button>
+  </div>
+
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="chart-title" id="s1-chart1-title">Measured Speedup (Reuse On vs. Off) &amp; Paper Whole-System Context</div>
+      <div class="chart-sub">Orange bars = our single-engine adapted on/off measurements; gray bars = published cross-system context.</div>
+      <div id="s1-speedup-chart"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Achieved RadixCache Hit Rate vs. Paper Fig. 13 Band (50%–99%)</div>
+      <div class="chart-sub">Summed from pinned server log <code>#cached_token</code> and <code>#new_token</code> across each trial. All 24 <code>reuse_off</code> runs = 0.00%.</div>
+      <div id="s1-hit-chart"></div>
+    </div>
+  </div>
+
+  <h3>Complete Stage 1 Measurements (Mean ± SD over 3 Process Repeats)</h3>
+  <div class="table-wrap">
+    <table id="s1-table">
+      <thead>
+        <tr>
+          <th>Workload</th>
+          <th class="num">Par</th>
+          <th class="num">On Latency (s)</th>
+          <th class="num">Off Latency (s)</th>
+          <th class="num">On / Off (prog/s)</th>
+          <th class="num">Speedup</th>
+          <th class="num">Hit Rate (On)</th>
+          <th class="num">Accuracy (On / Off)</th>
+          <th class="num">Prompt Tokens (On / Off)</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="callout green">
+    <strong>RQ1 Conclusion &amp; Discrepancy Analysis:</strong> Our adapted reproduction recovers the exact qualitative hierarchy of SGLang NeurIPS 2024: prefill-heavy few-shot workloads achieve strong gains (<strong>MMLU 4.59×</strong>, <strong>HellaSwag 21.94×</strong> at <code>p=64</code>), short multi-turn chat gains <strong>1.83×</strong>, while long multi-turn chat remains near 1× (<strong>1.16×</strong> at <code>p=64</code>, <strong>1.02×</strong> at <code>p=1</code>) despite a <strong>74.35%</strong> cache hit rate because generating ~30K decode tokens dominates wall-clock runtime. All four achieved hit rates (<strong>60.4%–98.1%</strong>) fall inside Fig. 13's reported 50%–99% band, with exact token conservation and accuracy agreement within <code>0.001–0.005</code>. HellaSwag's 21.94× on/off ratio exceeds the paper's 6.4× cross-system headline because <code>sgl.select</code> with <code>reuse_off</code> recomputes full-prompt normalized log-probabilities over all 984,172 tokens versus only 2.0% new tokens under <code>reuse_on_lpm</code>. On A100 80GB (<code>max_total_num_token ≈ 119,411</code>), Stage 1 experiences zero capacity eviction—motivating Stage 2's explicit KV-budget sweeps.
+  </div>
+</section>
+
+<!-- STAGE 2 -->
+<section id="stage2">
+  <h2><span class="sec-tag">03</span> Stage 2: Controlled Agent-Workload Diagnosis (RQ2)</h2>
+  <p class="sec-desc">
+    100 real measured runs across 7 controlled sweeps using our verified multi-turn agent replay harness (<code>prefix_match_verified=True</code> on the real Llama-2 tokenizer, <code>output_check_failures=0</code>, identical <code>max_total_num_token</code> within every pair). Explore each sweep interactively below.
+  </p>
+
+  <div class="tabs" id="s2-tabs">
+    <button class="tab-btn active" data-sweep="cache_pressure_workset">Working-Set Cliff (n=3)</button>
+    <button class="tab-btn" data-sweep="cache_pressure_capacity">KV Capacity Cliff (n=3)</button>
+    <button class="tab-btn" data-sweep="tool_delay">Tool Delay (n=3)</button>
+    <button class="tab-btn" data-sweep="trajectory_turns">Trajectory Turns</button>
+    <button class="tab-btn" data-sweep="prefix_length">Prefix Length (Cold Burst)</button>
+    <button class="tab-btn" data-sweep="concurrency">Concurrency &amp; OOM</button>
+    <button class="tab-btn" data-sweep="arrival_rate">Fixed Arrival Rate</button>
+  </div>
+
+  <div class="callout" id="s2-sweep-note"></div>
+
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="chart-title" id="s2-c1-title">TTFT p50 Comparison (ms, Lower is Better)</div>
+      <div class="chart-sub">Measured from request eligibility (<code>t_eligible</code>), including client queue wait.</div>
+      <div id="s2-ttft-chart"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title" id="s2-c2-title">Achieved Cache Hit Rate vs. Infinite-Cache Theoretical Ceiling</div>
+      <div class="chart-sub">Gap between dashed theoretical bound and achieved bar directly quantifies LRU eviction or cold-burst miss loss.</div>
+      <div id="s2-hit-chart"></div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="s2-table">
+      <thead>
+        <tr>
+          <th>Configuration</th>
+          <th class="num">n</th>
+          <th class="num">KV Tokens</th>
+          <th class="num">TTFT p50 On (ms)</th>
+          <th class="num">TTFT p50 Off (ms)</th>
+          <th class="num">Speedup</th>
+          <th class="num">TTFT p95 On / Off (ms)</th>
+          <th class="num">Hit On / Theo</th>
+          <th class="num">RPS On / Off</th>
+          <th class="num">Session p50 On / Off</th>
+          <th class="num">Errors</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="callout amber">
+    <strong>Stage 2 → Stage 3 Gate Verdict (PASSED — Named Bottleneck):</strong>
+    Under A10G-class and constrained KV capacity (<code>12,846–16,075</code> tokens), competing multi-turn agent sessions whose combined distinct-prefix working set exceeds KV capacity suffer <strong>severe LRU prefix thrashing</strong> under round-robin FCFS admission. In <code>s2-cache_pressure_workset-p1536_t4_s24_g{1,4,12,24}_c5_d0p5_m024-reuse_on_lpm-r{1..3}</code>, hit rate collapses from <strong>91.0%</strong> (<code>g=1</code>) and <strong>88.0%</strong> (<code>g=4</code>) down to <strong>20.4 ± 4.3%</strong> (<code>g=12</code>, vs. 84.0% theoretical) and <strong>0.7 ± 0.0%</strong> (<code>g=24</code>, vs. 73.1% theoretical), driving TTFT p50 speedup from <strong>2.02×</strong> down to <strong>1.13×</strong> and <strong>0.99×</strong>. Expanding KV capacity at fixed <code>g=12</code> (<code>s2-cache_pressure_capacity-...-m{024,026,035,085}</code>) restores hit rate from <strong>18.9% → 35.0% → 84.6%</strong>, confirming capacity-driven LRU eviction as the exact bottleneck.
+  </div>
+</section>
+
+<!-- STAGE 3 -->
+<section id="stage3">
+  <h2><span class="sec-tag">04</span> Stage 3: Age-Capped Prefix-Aware Front-End Admission (RQ3)</h2>
+  <p class="sec-desc">
+    63 real measured runs (4 bottleneck scenarios × 4 controlled baselines × 3 seeded repeats = 48, plus a 5-point <code>age_cap_s</code> fairness ablation × 3 repeats = 15). Zero changes to SGLang's cache manager or kernels; all latencies include proxy waiting from <code>t_eligible</code>.
+  </p>
+
+  <div class="tabs" id="s3-tabs">
+    <button class="tab-btn active" data-sc="a10g_g12_m026">A10G Budget (g=12, 16.1K KV)</button>
+    <button class="tab-btn" data-sc="workset_g12_m024">Tight KV Thrashing (g=12, 12.8K KV)</button>
+    <button class="tab-btn" data-sc="tool_delay_g8_m024">Staggered Arrival + Tool Delay (g=8)</button>
+    <button class="tab-btn" data-sc="workset_g24_m024">Boundary / Negative Case (g=24 Unique)</button>
+  </div>
+
+  <div class="callout" id="s3-sc-note"></div>
+
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="chart-title">Four-Way Comparison: TTFT p50 &amp; p95 (ms, Includes Proxy Wait)</div>
+      <div class="chart-sub">Solid bar = TTFT p50; hollow/marker extension = TTFT p95. OOM-crashing runs annotated explicitly.</div>
+      <div id="s3-ttft-chart"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Four-Way Comparison: Cache Hit Rate (%) &amp; Throughput (req/s)</div>
+      <div class="chart-sub">Proposed <code>reuse_on_prefix_age</code> recovers locality while preventing stock <code>lpm</code>'s radix-pinning OOMs.</div>
+      <div id="s3-hit-chart"></div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="s3-table">
+      <thead>
+        <tr>
+          <th>Condition</th>
+          <th class="num">KV Tokens</th>
+          <th class="num">Hit Rate (%)</th>
+          <th class="num">TTFT p50 (ms)</th>
+          <th class="num">TTFT p95 (ms)</th>
+          <th class="num">Throughput (req/s)</th>
+          <th class="num">Session p50 (s)</th>
+          <th class="num">Max Queue Wait (s)</th>
+          <th class="num">Age-Cap Fires</th>
+          <th class="num">OOM Runs (Err)</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <h3>Age-Cap Fairness Ablation on <code>workset_g12_m024</code> (n = 3 Seeded Repeats Each)</h3>
+  <p class="sec-desc" style="margin-bottom:12px;">
+    Sweeping <code>age_cap_s</code> from <code>2.0s</code> to <code>no_cap</code> maps the exact Pareto trade-off between cache locality (hit rate, throughput, p50 TTFT) and worst-case fairness (max queue wait, p95 TTFT).
+  </p>
+
+  <div class="grid-2">
+    <div class="chart-card">
+      <div class="chart-title">Pareto Trade-Off: Cache Hit Rate vs. Max Queue Wait</div>
+      <div class="chart-sub"><code>2.0s</code> strictly Pareto-dominates FCFS on all metrics; <code>8.0s</code> captures 97.6% of uncapped hit rate while cutting max wait 32%.</div>
+      <div id="s3-pareto-chart"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Age-Cap Sweep: TTFT p50 vs. TTFT p95 (ms)</div>
+      <div class="chart-sub">Shows how tightening <code>age_cap_s</code> bounds tail waiting at the expense of median prefill reuse.</div>
+      <div id="s3-age-ttft-chart"></div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="s3-abl-table">
+      <thead>
+        <tr>
+          <th>Policy / Age Cap</th>
+          <th class="num">Hit Rate (%)</th>
+          <th class="num">TTFT p50 (ms)</th>
+          <th class="num">TTFT p95 (ms)</th>
+          <th class="num">Throughput (req/s)</th>
+          <th class="num">Session p50 (s)</th>
+          <th class="num">Max Queue Wait (s)</th>
+          <th class="num">Age-Cap Admissions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- SYSTEMS INSIGHTS -->
+<section id="analysis">
+  <h2><span class="sec-tag">05</span> Key Systems Findings &amp; Architectural Discussion</h2>
+  <p class="sec-desc">
+    Four concrete hardware-backed insights linking our pinned SGLang v0.1.5 measurements back to broader LLM serving architecture (PagedAttention vs. RadixAttention and agentic systems).
+  </p>
+  <div class="insight-grid">
+    <div class="insight-card">
+      <h4>1. Cold-Burst Insert-on-Finish Stampede</h4>
+      <p>Because SGLang v0.1.5 calls <code>RadixCache.insert()</code> only when a request completes (<code>model_rpc.py:426</code>), simultaneous cold arrivals sharing a 1K–3K prefix get co-batched before insertion, yielding <strong>0%–12.3%</strong> reuse vs. <strong>88.6%–92.0%</strong> theoretical. Multi-turn trajectories immediately recover <strong>72.9%–85.6%</strong> reuse (<strong>7.0×</strong> TTFT speedup).</p>
+    </div>
+    <div class="insight-card">
+      <h4>2. Radix-Pinning Decode OOM under Unbounded Admission</h4>
+      <p>Without front-end concurrency bounding, SGLang's stock <code>lpm</code> scheduler over-admitted prefix-sharing requests under tight KV budgets (<code>token usage = 1.00</code>, every radix leaf pinned with <code>ref_counter ≥ 1</code>), crashing with <code>Decode out of memory</code> in <strong>8/12</strong> Stage 3 runs (170 failed requests) and in Stage 2 <code>c=32</code>. Bounding in-flight admissions eliminated <strong>100%</strong> of OOM crashes.</p>
+    </div>
+    <div class="insight-card">
+      <h4>3. Cross-Session Sharing Enables Work-Conserving Locality</h4>
+      <p>When ≥2 sessions share a system/tool prefix (<code>g=12, g=8</code>), <code>prefix_age</code> dispatches a ready sibling session whenever one session enters a <code>0.5s</code> tool delay—refreshing the radix node's LRU timestamp with zero new prefix KV allocation. This recovers <strong>76.7%–84.6%</strong> hit rate, <strong>6.8×–13.0×</strong> lower p50 TTFT, and <strong>+24%–38%</strong> throughput.</p>
+    </div>
+    <div class="insight-card">
+      <h4>4. Honest Negative Boundary: Unique Prefixes + Tool Delays</h4>
+      <p>In <code>workset_g24_m024</code> (zero cross-session sharing), work-conserving admission fills freed slots with cold sessions during the <code>0.5s</code> tool pause, evicting sleeping histories (only <strong>0.7% → 8.8%</strong> hit rate, flat throughput, worse p95). Solving single-session tool-pause eviction requires non-work-conserving slot reservation or server-side KV TTL/offloading (e.g., LMCache).</p>
+    </div>
+  </div>
+
+  <div class="callout">
+    <strong>Note on KV Occupancy Unit Interpretation (Measurement Honesty):</strong>
+    In pinned SGLang v0.1.5 (<code>model_rpc.py:178</code>), the logged metric <code>token usage</code> equals <code>(max_total_num_token - (available_size + evictable_size)) / max_total_num_token</code>—it reports only <em>active pinned</em> KV tokens, excluding evictable cached radix-tree entries. Consequently, low <code>token usage</code> does not imply absence of cache eviction, and high <code>token usage = 1.00</code> specifically indicates un-evictable radix pinning (which predicts <code>Decode out of memory</code>). Throughout Stages 2 and 3, eviction is diagnosed strictly via the gap between infinite-cache <code>theoretical_hit_rate</code> and achieved <code>hit_rate</code>.
+  </div>
+</section>
+
+<!-- RAW DATA EXPLORER -->
+<section id="explorer">
+  <h2><span class="sec-tag">06</span> Interactive Raw Measurement Explorer (All 211 Measured Runs)</h2>
+  <p class="sec-desc">
+    Every single row loaded directly from <code>results/raw/stage1.jsonl</code> (48), <code>results/raw/stage2.jsonl</code> (100), and <code>results/raw/stage3.jsonl</code> (63). Filter by stage, condition, or search by <code>run_id</code>.
+  </p>
+  <div class="filter-bar">
+    <select id="raw-stage">
+      <option value="all">All Stages (211 rows)</option>
+      <option value="1">Stage 1 — Reproduction (48 rows)</option>
+      <option value="2">Stage 2 — Agent Diagnosis (100 rows)</option>
+      <option value="3">Stage 3 — Admission Policy (63 rows)</option>
+    </select>
+    <input id="raw-search" type="text" placeholder="Filter by run_id, sweep, workload, or condition (e.g. g12, mmlu, prefix_age, oom)..." />
+    <span id="raw-count" style="font-size:0.84rem;color:var(--muted);font-weight:600;"></span>
+  </div>
+  <div class="scroll-table">
+    <table id="raw-table">
+      <thead>
+        <tr>
+          <th>Stage</th>
+          <th>Run ID</th>
+          <th>Workload / Scenario</th>
+          <th>Condition</th>
+          <th class="num">KV Pool</th>
+          <th>Key Measured Metrics</th>
+          <th class="num">Hit %</th>
+          <th class="num">Err</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- REPRODUCIBILITY -->
+<section id="repro">
+  <h2><span class="sec-tag">07</span> Reproducibility &amp; Artifact Guide</h2>
+  <p class="sec-desc">
+    All software dependencies, model snapshots, datasets, caches, raw JSONL logs, and plots are confined strictly inside the repository directory (zero writes to <code>~/</code>).
+  </p>
+<pre><code># 1. Activate repo-local Python 3.10 environment (redirects all caches to .cache/ &amp; .conda/)
+source scripts/gpu/env.sh
+export HOME="$PROJECT_ROOT/.cache/home"
+export CUDA_VISIBLE_DEVICES=1
+MODEL_DIR="$PROJECT_ROOT/models/Llama-2-7b-chat-hf/351844e75ed0bcbbe3f10671b3c808d2b83894ee"
+
+# 2. Verify pinned commit (501f9444), sglang==0.1.5, and all 24 unit tests
+git -C third_party/sglang rev-parse HEAD
+python3 -c "import sglang; print(sglang.__version__)"
+python3 -m unittest tests/test_stage1.py tests/test_stage2.py tests/test_stage3.py -v
+
+# 3. Reproduce Stage 1 (48 trials), Stage 2 (100 trials), and Stage 3 (63 trials)
+bash scripts/gpu/run_stage1.sh --model-path "$MODEL_DIR"
+bash scripts/gpu/run_stage2.sh --model-path "$MODEL_DIR" --suite full --repeats 1 --skip-existing
+bash scripts/gpu/run_stage2.sh --model-path "$MODEL_DIR" --suite core \
+  --sweeps tool_delay cache_pressure_workset cache_pressure_capacity --repeats 3 --skip-existing
+bash scripts/gpu/run_stage3.sh --model-path "$MODEL_DIR" --suite full --repeats 3 --skip-existing
+
+# 4. Regenerate all SVG plots and this self-contained HTML final report
+python3 scripts/analysis/plot_stage1.py
+python3 scripts/analysis/plot_stage2.py
+python3 scripts/analysis/plot_stage3.py
+python3 scripts/analysis/build_final_html_report.py</code></pre>
+</section>
+
+</main>
+
+<footer>
+  CSCI5540 Machine Learning Systems (CUHK Fall 2026) · Group 7 · Generated directly from measured JSONL files (<code>stage1.jsonl</code>, <code>stage2.jsonl</code>, <code>stage3.jsonl</code>) · Zero fabricated numbers.
+</footer>
+
+<script>
+const DATA = {"stage1": [{"workload": "mmlu", "label": "5-Shot MMLU (--nsub 10)", "short_label": "MMLU", "parallel": 64, "n": 3, "num_requests": 1369, "on_lat_mean": 13.611, "on_lat_sd": 0.212, "off_lat_mean": 62.497, "off_lat_sd": 0.18, "on_pps_mean": 100.6, "off_pps_mean": 21.91, "speedup": 4.59, "on_hit_pct": 85.01, "off_hit_pct": 0.0, "on_acc": 0.438, "off_acc": 0.439, "on_total_tokens": 788848, "off_total_tokens": 788848}, {"workload": "mmlu", "label": "5-Shot MMLU (--nsub 10)", "short_label": "MMLU", "parallel": 1, "n": 3, "num_requests": 1369, "on_lat_mean": 72.832, "on_lat_sd": 0.616, "off_lat_mean": 112.439, "off_lat_sd": 0.221, "on_pps_mean": 18.8, "off_pps_mean": 12.18, "speedup": 1.54, "on_hit_pct": 85.06, "off_hit_pct": 0.0, "on_acc": 0.437, "off_acc": 0.438, "on_total_tokens": 788848, "off_total_tokens": 788848}, {"workload": "hellaswag", "label": "20-Shot HellaSwag (200q, sgl.select)", "short_label": "HellaSwag", "parallel": 64, "n": 3, "num_requests": 200, "on_lat_mean": 4.084, "on_lat_sd": 0.18, "off_lat_mean": 89.49, "off_lat_sd": 0.932, "on_pps_mean": 49.03, "off_pps_mean": 2.24, "speedup": 21.94, "on_hit_pct": 98.02, "off_hit_pct": 0.0, "on_acc": 0.73, "off_acc": 0.735, "on_total_tokens": 984172, "off_total_tokens": 984172}, {"workload": "hellaswag", "label": "20-Shot HellaSwag (200q, sgl.select)", "short_label": "HellaSwag", "parallel": 1, "n": 3, "num_requests": 200, "on_lat_mean": 22.947, "on_lat_sd": 0.308, "off_lat_mean": 95.273, "off_lat_sd": 2.268, "on_pps_mean": 8.72, "off_pps_mean": 2.1, "speedup": 4.15, "on_hit_pct": 98.12, "off_hit_pct": 0.0, "on_acc": 0.73, "off_acc": 0.735, "on_total_tokens": 984172, "off_total_tokens": 984172}, {"workload": "mt_short", "label": "Multi-Turn Chat Short (4t, 4–8 tok)", "short_label": "MT-Short", "parallel": 64, "n": 3, "num_requests": 20, "on_lat_mean": 4.07, "on_lat_sd": 0.533, "off_lat_mean": 7.362, "off_lat_sd": 0.136, "on_pps_mean": 4.97, "off_pps_mean": 2.72, "speedup": 1.83, "on_hit_pct": 60.43, "off_hit_pct": 0.0, "on_acc": null, "off_acc": null, "on_total_tokens": 78343, "off_total_tokens": 78343}, {"workload": "mt_short", "label": "Multi-Turn Chat Short (4t, 4–8 tok)", "short_label": "MT-Short", "parallel": 1, "n": 3, "num_requests": 20, "on_lat_mean": 11.504, "on_lat_sd": 0.21, "off_lat_mean": 15.133, "off_lat_sd": 0.075, "on_pps_mean": 1.74, "off_pps_mean": 1.32, "speedup": 1.32, "on_hit_pct": 60.46, "off_hit_pct": 0.0, "on_acc": null, "off_acc": null, "on_total_tokens": 78343, "off_total_tokens": 78343}, {"workload": "mt_long", "label": "Multi-Turn Chat Long (4t, 256–512 tok)", "short_label": "MT-Long", "parallel": 64, "n": 3, "num_requests": 20, "on_lat_mean": 47.416, "on_lat_sd": 0.586, "off_lat_mean": 54.941, "off_lat_sd": 0.588, "on_pps_mean": 0.42, "off_pps_mean": 0.36, "speedup": 1.16, "on_hit_pct": 74.35, "off_hit_pct": 0.0, "on_acc": null, "off_acc": null, "on_total_tokens": 124057, "off_total_tokens": 124057}, {"workload": "mt_long", "label": "Multi-Turn Chat Long (4t, 256–512 tok)", "short_label": "MT-Long", "parallel": 1, "n": 3, "num_requests": 20, "on_lat_mean": 430.143, "on_lat_sd": 0.358, "off_lat_mean": 437.288, "off_lat_sd": 0.156, "on_pps_mean": 0.05, "off_pps_mean": 0.05, "speedup": 1.02, "on_hit_pct": 74.36, "off_hit_pct": 0.0, "on_acc": null, "off_acc": null, "on_total_tokens": 124058, "off_total_tokens": 124057}], "stage2": {"prefix_length": [{"experiment_name": "p0_t1_s16_c16", "short": "prefix=0", "n": 1, "kv_tokens": 46753, "theo_hit_pct": 12.4, "on_hit_mean": 0.0, "on_hit_sd": 0.0, "on_t50_mean": 1320.4, "on_t50_sd": 0.0, "off_t50_mean": 529.7, "off_t50_sd": 0.0, "on_t95_mean": 1321.2, "off_t95_mean": 530.7, "on_stdy_mean": null, "off_stdy_mean": null, "speedup": 0.4, "on_rps": 8.33, "off_rps": 14.33, "on_s50": 1.91, "off_s50": 1.11, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-prefix_length-p0_t1_s16_c16-reuse_on_lpm-r1"]}, {"experiment_name": "p1024_t1_s16_c16", "short": "prefix=1024", "n": 1, "kv_tokens": 46753, "theo_hit_pct": 88.6, "on_hit_mean": 0.0, "on_hit_sd": 0.0, "on_t50_mean": 1369.9, "on_t50_sd": 0.0, "off_t50_mean": 1272.3, "off_t50_sd": 0.0, "on_t95_mean": 1799.5, "off_t95_mean": 1607.4, "on_stdy_mean": null, "off_stdy_mean": null, "speedup": 0.93, "on_rps": 6.1, "off_rps": 6.59, "on_s50": 2.62, "off_s50": 2.42, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-prefix_length-p1024_t1_s16_c16-reuse_on_lpm-r1"]}, {"experiment_name": "p2048_t1_s16_c16", "short": "prefix=2048", "n": 1, "kv_tokens": 46753, "theo_hit_pct": 91.1, "on_hit_mean": 0.0, "on_hit_sd": 0.0, "on_t50_mean": 2153.0, "on_t50_sd": 0.0, "off_t50_mean": 2080.7, "off_t50_sd": 0.0, "on_t95_mean": 3245.6, "off_t95_mean": 3173.6, "on_stdy_mean": null, "off_stdy_mean": null, "speedup": 0.97, "on_rps": 3.86, "off_rps": 3.93, "on_s50": 4.14, "off_s50": 4.06, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-prefix_length-p2048_t1_s16_c16-reuse_on_lpm-r1"]}, {"experiment_name": "p3072_t1_s16_c16", "short": "prefix=3072", "n": 1, "kv_tokens": 46753, "theo_hit_pct": 92.0, "on_hit_mean": 12.3, "on_hit_sd": 0.0, "on_t50_mean": 2928.0, "on_t50_sd": 0.0, "off_t50_mean": 2919.0, "off_t50_sd": 0.0, "on_t95_mean": 5534.6, "off_t95_mean": 5932.1, "on_stdy_mean": null, "off_stdy_mean": null, "speedup": 1.0, "on_rps": 2.6, "off_rps": 2.43, "on_s50": 5.41, "off_s50": 5.37, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-prefix_length-p3072_t1_s16_c16-reuse_on_lpm-r1"]}], "trajectory_turns": [{"experiment_name": "p1024_t1_s16_c16", "short": "turns=1", "n": 1, "kv_tokens": 46753, "theo_hit_pct": 88.6, "on_hit_mean": 0.0, "on_hit_sd": 0.0, "on_t50_mean": 1278.4, "on_t50_sd": 0.0, "off_t50_mean": 1272.6, "off_t50_sd": 0.0, "on_t95_mean": 1615.4, "off_t95_mean": 1607.8, "on_stdy_mean": null, "off_stdy_mean": null, "speedup": 1.0, "on_rps": 6.54, "off_rps": 6.59, "on_s50": 2.44, "off_s50": 2.42, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-trajectory_turns-p1024_t1_s16_c16-reuse_on_lpm-r1"]}, {"experiment_name": "p1024_t4_s16_c16", "short": "turns=4", "n": 1, "kv_tokens": 46753, "theo_hit_pct": 91.5, "on_hit_mean": 72.9, "on_hit_sd": 0.0, "on_t50_mean": 178.9, "on_t50_sd": 0.0, "off_t50_mean": 1251.8, "off_t50_sd": 0.0, "on_t95_mean": 1673.2, "off_t95_mean": 1824.8, "on_stdy_mean": 177.6, "off_stdy_mean": 1251.8, "speedup": 7.0, "on_rps": 11.26, "off_rps": 6.09, "on_s50": 5.68, "off_s50": 10.5, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-trajectory_turns-p1024_t4_s16_c16-reuse_on_lpm-r1"]}, {"experiment_name": "p1024_t8_s16_c16", "short": "turns=8", "n": 1, "kv_tokens": 46753, "theo_hit_pct": 92.9, "on_hit_mean": 85.6, "on_hit_sd": 0.0, "on_t50_mean": 186.9, "on_t50_sd": 0.0, "off_t50_mean": 1277.3, "off_t50_sd": 0.0, "on_t95_mean": 1541.7, "off_t95_mean": 2159.6, "on_stdy_mean": 186.3, "off_stdy_mean": 1277.3, "speedup": 6.83, "on_rps": 12.99, "off_rps": 5.5, "on_s50": 9.85, "off_s50": 23.28, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-trajectory_turns-p1024_t8_s16_c16-reuse_on_lpm-r1"]}], "concurrency": [{"experiment_name": "p1024_t4_s32_g8_c1_m026", "short": "c=1", "n": 1, "kv_tokens": 16075, "theo_hit_pct": 87.7, "on_hit_mean": 81.6, "on_hit_sd": 0.0, "on_t50_mean": 18652.7, "on_t50_sd": 0.0, "off_t50_mean": 22313.9, "off_t50_sd": 0.0, "on_t95_mean": 23722.8, "off_t95_mean": 26025.5, "on_stdy_mean": 18815.5, "off_stdy_mean": 22552.9, "speedup": 1.2, "on_rps": 1.52, "off_rps": 1.35, "on_s50": 74.53, "off_s50": 83.55, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-concurrency-p1024_t4_s32_g8_c1_m026-reuse_on_lpm-r1"]}, {"experiment_name": "p1024_t4_s32_g8_c4_m026", "short": "c=4", "n": 1, "kv_tokens": 16075, "theo_hit_pct": 87.7, "on_hit_mean": 82.1, "on_hit_sd": 0.0, "on_t50_mean": 4385.3, "on_t50_sd": 0.0, "off_t50_mean": 7230.5, "off_t50_sd": 0.0, "on_t95_mean": 5140.1, "off_t95_mean": 7894.1, "on_stdy_mean": 4398.0, "off_stdy_mean": 7390.4, "speedup": 1.65, "on_rps": 5.71, "off_rps": 3.83, "on_s50": 19.84, "off_s50": 29.58, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-concurrency-p1024_t4_s32_g8_c4_m026-reuse_on_lpm-r1"]}, {"experiment_name": "p1024_t4_s32_g8_c16_m026", "short": "c=16", "n": 1, "kv_tokens": 16075, "theo_hit_pct": 87.7, "on_hit_mean": 81.5, "on_hit_sd": 0.0, "on_t50_mean": 866.6, "on_t50_sd": 0.0, "off_t50_mean": 3447.4, "off_t50_sd": 0.0, "on_t95_mean": 2516.5, "off_t95_mean": 4924.6, "on_stdy_mean": 843.9, "off_stdy_mean": 4124.0, "speedup": 3.98, "on_rps": 13.69, "off_rps": 5.9, "on_s50": 8.7, "off_s50": 19.44, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-concurrency-p1024_t4_s32_g8_c16_m026-reuse_on_lpm-r1"]}, {"experiment_name": "p1024_t4_s32_g8_c32_m026", "short": "c=32", "n": 1, "kv_tokens": 16075, "theo_hit_pct": 87.7, "on_hit_mean": 81.8, "on_hit_sd": 0.0, "on_t50_mean": 317.6, "on_t50_sd": 0.0, "off_t50_mean": 3785.7, "off_t50_sd": 0.0, "on_t95_mean": 2619.6, "off_t95_mean": 5642.4, "on_stdy_mean": 282.1, "off_stdy_mean": 4111.7, "speedup": 11.92, "on_rps": 0.25, "off_rps": 5.15, "on_s50": null, "off_s50": 21.44, "on_errors": 32, "off_errors": 0, "run_ids": ["s2-concurrency-p1024_t4_s32_g8_c32_m026-reuse_on_lpm-r1"]}], "tool_delay": [{"experiment_name": "p1536_t4_s24_g8_c5_r4_d0p0_m024", "short": "delay=0.0s", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "on_hit_mean": 36.7, "on_hit_sd": 3.9, "on_t50_mean": 4158.8, "on_t50_sd": 247.4, "off_t50_mean": 5171.8, "off_t50_sd": 14.1, "on_t95_mean": 5479.0, "off_t95_mean": 6809.1, "on_stdy_mean": 4405.7, "off_stdy_mean": 5540.4, "speedup": 1.24, "on_rps": 3.74, "off_rps": 3.14, "on_s50": 19.35, "off_s50": 23.81, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_on_lpm-r1", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_on_lpm-r2", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g8_c5_r4_d0p5_m024", "short": "delay=0.5s", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "on_hit_mean": 40.2, "on_hit_sd": 2.7, "on_t50_mean": 3705.9, "on_t50_sd": 308.4, "off_t50_mean": 4793.8, "off_t50_sd": 393.0, "on_t95_mean": 5095.9, "off_t95_mean": 6244.2, "on_stdy_mean": 4088.5, "off_stdy_mean": 5137.6, "speedup": 1.29, "on_rps": 3.73, "off_rps": 3.18, "on_s50": 19.13, "off_s50": 23.63, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_on_lpm-r1", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_on_lpm-r2", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g8_c5_r4_d2p0_m024", "short": "delay=2.0s", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "on_hit_mean": 39.8, "on_hit_sd": 11.8, "on_t50_mean": 2764.8, "on_t50_sd": 406.2, "off_t50_mean": 3645.5, "off_t50_sd": 341.7, "on_t95_mean": 4764.5, "off_t95_mean": 4778.3, "on_stdy_mean": 3016.8, "off_stdy_mean": 4101.8, "speedup": 1.32, "on_rps": 3.61, "off_rps": 3.2, "on_s50": 20.52, "off_s50": 23.57, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_on_lpm-r1", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_on_lpm-r2", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g8_c5_r4_d5p0_m024", "short": "delay=5.0s", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "on_hit_mean": 46.5, "on_hit_sd": 4.3, "on_t50_mean": 447.6, "on_t50_sd": 43.1, "off_t50_mean": 1256.7, "off_t50_sd": 46.4, "on_t95_mean": 1338.6, "off_t95_mean": 2125.4, "on_stdy_mean": 435.0, "off_stdy_mean": 1552.6, "speedup": 2.81, "on_rps": 3.61, "off_rps": 3.1, "on_s50": 20.99, "off_s50": 24.75, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_on_lpm-r1", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_on_lpm-r2", "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_on_lpm-r3"]}], "cache_pressure_workset": [{"experiment_name": "p1536_t4_s24_g1_c5_d0p5_m024", "short": "groups=1", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 94.0, "on_hit_mean": 91.0, "on_hit_sd": 0.0, "on_t50_mean": 2732.9, "on_t50_sd": 313.7, "off_t50_mean": 5526.9, "off_t50_sd": 42.2, "on_t95_mean": 3355.8, "off_t95_mean": 6226.1, "on_stdy_mean": 2745.1, "off_stdy_mean": 5670.7, "speedup": 2.02, "on_rps": 5.66, "off_rps": 3.39, "on_s50": 14.63, "off_s50": 24.62, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_on_lpm-r1", "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_on_lpm-r2", "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g4_c5_d0p5_m024", "short": "groups=4", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 91.3, "on_hit_mean": 88.0, "on_hit_sd": 0.1, "on_t50_mean": 2997.3, "on_t50_sd": 45.6, "off_t50_mean": 5571.2, "off_t50_sd": 25.3, "on_t95_mean": 3491.0, "off_t95_mean": 6174.0, "on_stdy_mean": 3012.1, "off_stdy_mean": 5668.0, "speedup": 1.86, "on_rps": 5.3, "off_rps": 3.38, "on_s50": 15.75, "off_s50": 24.66, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_on_lpm-r1", "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_on_lpm-r2", "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g12_c5_d0p5_m024", "short": "groups=12", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 84.0, "on_hit_mean": 20.4, "on_hit_sd": 4.3, "on_t50_mean": 4905.4, "on_t50_sd": 198.7, "off_t50_mean": 5559.7, "off_t50_sd": 17.5, "on_t95_mean": 5911.4, "off_t95_mean": 6221.6, "on_stdy_mean": 4935.5, "off_stdy_mean": 5674.5, "speedup": 1.13, "on_rps": 3.64, "off_rps": 3.37, "on_s50": 22.72, "off_s50": 24.73, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r1", "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r2", "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g24_c5_d0p5_m024", "short": "groups=24", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 73.1, "on_hit_mean": 0.7, "on_hit_sd": 0.0, "on_t50_mean": 5579.9, "on_t50_sd": 32.4, "off_t50_mean": 5551.4, "off_t50_sd": 28.6, "on_t95_mean": 6385.7, "off_t95_mean": 6150.5, "on_stdy_mean": 5715.0, "off_stdy_mean": 5688.0, "speedup": 0.99, "on_rps": 3.33, "off_rps": 3.38, "on_s50": 25.02, "off_s50": 24.64, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_on_lpm-r1", "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_on_lpm-r2", "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_on_lpm-r3"]}], "cache_pressure_capacity": [{"experiment_name": "p1536_t4_s24_g12_c5_d0p5_m024", "short": "mem=0.24 (12.8K)", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 84.0, "on_hit_mean": 18.9, "on_hit_sd": 6.6, "on_t50_mean": 5058.7, "on_t50_sd": 305.7, "off_t50_mean": 5858.6, "off_t50_sd": 361.5, "on_t95_mean": 6098.8, "off_t95_mean": 8597.7, "on_stdy_mean": 5076.2, "off_stdy_mean": 5986.6, "speedup": 1.16, "on_rps": 3.56, "off_rps": 3.01, "on_s50": 23.55, "off_s50": 28.1, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r1", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r2", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g12_c5_d0p5_m026", "short": "mem=0.26 (16.1K)", "n": 3, "kv_tokens": 16075, "theo_hit_pct": 84.0, "on_hit_mean": 35.0, "on_hit_sd": 0.5, "on_t50_mean": 4572.4, "on_t50_sd": 111.3, "off_t50_mean": 5584.7, "off_t50_sd": 9.7, "on_t95_mean": 5176.0, "off_t95_mean": 6169.5, "on_stdy_mean": 4609.7, "off_stdy_mean": 5712.9, "speedup": 1.22, "on_rps": 3.95, "off_rps": 3.36, "on_s50": 20.98, "off_s50": 24.8, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_on_lpm-r1", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_on_lpm-r2", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g12_c5_d0p5_m035", "short": "mem=0.35 (30.6K)", "n": 3, "kv_tokens": 30607, "theo_hit_pct": 84.0, "on_hit_mean": 84.6, "on_hit_sd": 0.0, "on_t50_mean": 2394.7, "on_t50_sd": 59.8, "off_t50_mean": 5516.4, "off_t50_sd": 148.8, "on_t95_mean": 5008.9, "off_t95_mean": 8663.2, "on_stdy_mean": 2388.7, "off_stdy_mean": 5637.2, "speedup": 2.3, "on_rps": 5.75, "off_rps": 3.14, "on_s50": 14.77, "off_s50": 25.02, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_on_lpm-r1", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_on_lpm-r2", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_on_lpm-r3"]}, {"experiment_name": "p1536_t4_s24_g12_c5_d0p5_m085", "short": "mem=0.85 (111.3K)", "n": 3, "kv_tokens": 111338, "theo_hit_pct": 84.0, "on_hit_mean": 84.6, "on_hit_sd": 0.0, "on_t50_mean": 2402.2, "on_t50_sd": 25.9, "off_t50_mean": 5609.6, "off_t50_sd": 126.9, "on_t95_mean": 4592.5, "off_t95_mean": 6254.0, "on_stdy_mean": 2395.5, "off_stdy_mean": 5716.0, "speedup": 2.34, "on_rps": 5.86, "off_rps": 3.49, "on_s50": 14.39, "off_s50": 23.85, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_on_lpm-r1", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_on_lpm-r2", "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_on_lpm-r3"]}], "arrival_rate": [{"experiment_name": "p1536_t4_s24_g8_c5_d1p5_r2p0_m024", "short": "rate=2.0/s", "n": 1, "kv_tokens": 12846, "theo_hit_pct": 87.6, "on_hit_mean": 50.8, "on_hit_sd": 0.0, "on_t50_mean": 2449.1, "on_t50_sd": 0.0, "off_t50_mean": 4221.9, "off_t50_sd": 0.0, "on_t95_mean": 3611.3, "off_t95_mean": 5488.1, "on_stdy_mean": 2790.6, "off_stdy_mean": 4525.8, "speedup": 1.72, "on_rps": 4.24, "off_rps": 3.12, "on_s50": 16.64, "off_s50": 24.26, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r2p0_m024-reuse_on_lpm-r1"]}, {"experiment_name": "p1536_t4_s24_g8_c5_d1p5_r4p0_m024", "short": "rate=4.0/s", "n": 1, "kv_tokens": 12846, "theo_hit_pct": 87.6, "on_hit_mean": 53.5, "on_hit_sd": 0.0, "on_t50_mean": 3060.9, "on_t50_sd": 0.0, "off_t50_mean": 3849.8, "off_t50_sd": 0.0, "on_t95_mean": 4691.1, "off_t95_mean": 5165.6, "on_stdy_mean": 3869.5, "off_stdy_mean": 4658.7, "speedup": 1.26, "on_rps": 3.79, "off_rps": 3.28, "on_s50": 19.04, "off_s50": 22.75, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r4p0_m024-reuse_on_lpm-r1"]}, {"experiment_name": "p1536_t4_s24_g8_c5_d1p5_r8p0_m024", "short": "rate=8.0/s", "n": 1, "kv_tokens": 12846, "theo_hit_pct": 87.6, "on_hit_mean": 54.4, "on_hit_sd": 0.0, "on_t50_mean": 2201.1, "on_t50_sd": 0.0, "off_t50_mean": 4628.9, "off_t50_sd": 0.0, "on_t95_mean": 3545.8, "off_t95_mean": 6149.6, "on_stdy_mean": 2656.9, "off_stdy_mean": 4923.0, "speedup": 2.1, "on_rps": 4.28, "off_rps": 3.05, "on_s50": 16.09, "off_s50": 25.06, "on_errors": 0, "off_errors": 0, "run_ids": ["s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r8p0_m024-reuse_on_lpm-r1"]}]}, "stage3": {"comparison": {"workset_g12_m024": [{"condition": "reuse_off", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 84.0, "hit_mean": 0.0, "hit_sd": 0.0, "t50_mean": 5538.3, "t50_sd": 28.2, "t95_mean": 6153.1, "t95_sd": 78.3, "rps_mean": 3.39, "rps_sd": 0.02, "s50_mean": 24.57, "s50_sd": 0.11, "qmax_mean": 5.74, "qmax_sd": 0.05, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_stock_lpm", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 84.0, "hit_mean": 64.5, "hit_sd": 1.1, "t50_mean": 685.4, "t50_sd": 122.4, "t95_mean": 5049.5, "t95_sd": 519.9, "rps_mean": 2.08, "rps_sd": 2.37, "s50_mean": 9.49, "s50_sd": 2.97, "qmax_mean": 0.05, "qmax_sd": 0.0, "age_adm_mean": 0.0, "oom_runs": 2, "total_errors": 42}, {"condition": "reuse_on_fcfs_proxy", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 84.0, "hit_mean": 16.5, "hit_sd": 4.5, "t50_mean": 5063.7, "t50_sd": 162.4, "t95_mean": 5793.3, "t95_sd": 282.1, "rps_mean": 3.62, "rps_sd": 0.11, "s50_mean": 22.98, "s50_sd": 0.78, "qmax_mean": 5.7, "qmax_sd": 0.18, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_prefix_age", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 84.0, "hit_mean": 81.3, "hit_sd": 0.9, "t50_mean": 453.3, "t50_sd": 12.8, "t95_mean": 9598.4, "t95_sd": 161.7, "rps_mean": 4.73, "rps_sd": 0.06, "s50_mean": 15.55, "s50_sd": 0.23, "qmax_mean": 10.33, "qmax_sd": 0.17, "age_adm_mean": 10.0, "oom_runs": 0, "total_errors": 0}], "a10g_g12_m026": [{"condition": "reuse_off", "n": 3, "kv_tokens": 16075, "theo_hit_pct": 84.0, "hit_mean": 0.0, "hit_sd": 0.0, "t50_mean": 5545.3, "t50_sd": 46.3, "t95_mean": 6135.1, "t95_sd": 25.9, "rps_mean": 3.38, "rps_sd": 0.03, "s50_mean": 24.63, "s50_sd": 0.19, "qmax_mean": 5.75, "qmax_sd": 0.09, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_stock_lpm", "n": 3, "kv_tokens": 16075, "theo_hit_pct": 84.0, "hit_mean": 45.6, "hit_sd": 0.0, "t50_mean": 1080.5, "t50_sd": 84.8, "t95_mean": 1667.1, "t95_sd": 84.4, "rps_mean": 0.14, "rps_sd": 0.0, "s50_mean": null, "s50_sd": null, "qmax_mean": 0.09, "qmax_sd": 0.05, "age_adm_mean": 0.0, "oom_runs": 3, "total_errors": 72}, {"condition": "reuse_on_fcfs_proxy", "n": 3, "kv_tokens": 16075, "theo_hit_pct": 84.0, "hit_mean": 33.2, "hit_sd": 1.4, "t50_mean": 4603.6, "t50_sd": 42.6, "t95_mean": 5698.1, "t95_sd": 679.6, "rps_mean": 3.84, "rps_sd": 0.16, "s50_mean": 21.67, "s50_sd": 1.01, "qmax_mean": 6.01, "qmax_sd": 1.06, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_prefix_age", "n": 3, "kv_tokens": 16075, "theo_hit_pct": 84.0, "hit_mean": 84.6, "hit_sd": 0.0, "t50_mean": 354.2, "t50_sd": 78.9, "t95_mean": 8829.0, "t95_sd": 385.7, "rps_mean": 5.29, "rps_sd": 0.28, "s50_mean": 14.05, "s50_sd": 1.03, "qmax_mean": 9.48, "qmax_sd": 0.45, "age_adm_mean": 9.3, "oom_runs": 0, "total_errors": 0}], "tool_delay_g8_m024": [{"condition": "reuse_off", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "hit_mean": 0.0, "hit_sd": 0.0, "t50_mean": 4477.4, "t50_sd": 252.7, "t95_mean": 6585.5, "t95_sd": 955.6, "rps_mean": 3.25, "rps_sd": 0.16, "s50_mean": 22.69, "s50_sd": 1.74, "qmax_mean": 6.09, "qmax_sd": 1.14, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_stock_lpm", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "hit_mean": 62.1, "hit_sd": 5.9, "t50_mean": 409.0, "t50_sd": 10.3, "t95_mean": 3187.7, "t95_sd": 1486.5, "rps_mean": 4.1, "rps_sd": 3.18, "s50_mean": 9.83, "s50_sd": 0.78, "qmax_mean": 0.01, "qmax_sd": 0.0, "age_adm_mean": 0.0, "oom_runs": 1, "total_errors": 24}, {"condition": "reuse_on_fcfs_proxy", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "hit_mean": 39.3, "hit_sd": 5.3, "t50_mean": 3687.3, "t50_sd": 633.3, "t95_mean": 4876.9, "t95_sd": 410.1, "rps_mean": 3.8, "rps_sd": 0.35, "s50_mean": 18.9, "s50_sd": 2.46, "qmax_mean": 4.68, "qmax_sd": 0.46, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_prefix_age", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 87.6, "hit_mean": 76.7, "hit_sd": 2.7, "t50_mean": 542.4, "t50_sd": 100.9, "t95_mean": 8574.0, "t95_sd": 198.6, "rps_mean": 4.71, "rps_sd": 0.17, "s50_mean": 13.45, "s50_sd": 2.03, "qmax_mean": 8.62, "qmax_sd": 0.03, "age_adm_mean": 10.0, "oom_runs": 0, "total_errors": 0}], "workset_g24_m024": [{"condition": "reuse_off", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 73.1, "hit_mean": 0.0, "hit_sd": 0.0, "t50_mean": 5580.0, "t50_sd": 44.2, "t95_mean": 6236.8, "t95_sd": 142.1, "rps_mean": 3.37, "rps_sd": 0.02, "s50_mean": 24.74, "s50_sd": 0.2, "qmax_mean": 5.76, "qmax_sd": 0.05, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_stock_lpm", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 73.1, "hit_mean": 20.3, "hit_sd": 9.4, "t50_mean": 3121.4, "t50_sd": 442.3, "t95_mean": 8584.2, "t95_sd": 3594.2, "rps_mean": 1.89, "rps_sd": 1.87, "s50_mean": 15.62, "s50_sd": 4.16, "qmax_mean": 0.05, "qmax_sd": 0.01, "age_adm_mean": 0.0, "oom_runs": 2, "total_errors": 32}, {"condition": "reuse_on_fcfs_proxy", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 73.1, "hit_mean": 0.7, "hit_sd": 0.0, "t50_mean": 5612.1, "t50_sd": 93.0, "t95_mean": 6701.6, "t95_sd": 913.4, "rps_mean": 3.31, "rps_sd": 0.11, "s50_mean": 25.25, "s50_sd": 0.97, "qmax_mean": 6.25, "qmax_sd": 0.75, "age_adm_mean": 0.0, "oom_runs": 0, "total_errors": 0}, {"condition": "reuse_on_prefix_age", "n": 3, "kv_tokens": 12846, "theo_hit_pct": 73.1, "hit_mean": 8.8, "hit_sd": 2.0, "t50_mean": 3616.3, "t50_sd": 1832.5, "t95_mean": 9474.2, "t95_sd": 615.5, "rps_mean": 3.34, "rps_sd": 0.29, "s50_mean": 24.11, "s50_sd": 0.99, "qmax_mean": 9.99, "qmax_sd": 0.52, "age_adm_mean": 15.3, "oom_runs": 0, "total_errors": 0}]}, "ablation": [{"label": "FCFS Proxy", "age_cap_s": -1, "hit_mean": 16.5, "hit_sd": 4.5, "t50_mean": 5063.7, "t50_sd": 162.4, "t95_mean": 5793.3, "t95_sd": 282.1, "rps_mean": 3.62, "s50_mean": 22.98, "qmax_mean": 5.7, "qmax_sd": 0.18, "age_adm_mean": 0.0, "is_baseline": true}, {"label": "2s Cap", "age_cap_s": 2.0, "hit_mean": 32.8, "hit_sd": 2.1, "t50_mean": 4453.1, "t50_sd": 149.6, "t95_mean": 5402.8, "t95_sd": 110.5, "rps_mean": 3.96, "s50_mean": 20.83, "qmax_mean": 5.08, "qmax_sd": 0.13, "age_adm_mean": 86.0, "is_baseline": false}, {"label": "5s Cap", "age_cap_s": 5.0, "hit_mean": 62.4, "hit_sd": 1.9, "t50_mean": 1856.7, "t50_sd": 33.4, "t95_mean": 7358.2, "t95_sd": 530.1, "rps_mean": 4.33, "s50_mean": 18.77, "qmax_mean": 7.82, "qmax_sd": 0.07, "age_adm_mean": 36.3, "is_baseline": false}, {"label": "8s Cap", "age_cap_s": 8.0, "hit_mean": 80.7, "hit_sd": 0.1, "t50_mean": 462.5, "t50_sd": 3.8, "t95_mean": 9685.2, "t95_sd": 244.6, "rps_mean": 4.69, "s50_mean": 15.7, "qmax_mean": 10.43, "qmax_sd": 0.25, "age_adm_mean": 10.0, "is_baseline": false}, {"label": "15s Cap", "age_cap_s": 15.0, "hit_mean": 81.8, "hit_sd": 1.6, "t50_mean": 645.5, "t50_sd": 39.0, "t95_mean": 10409.9, "t95_sd": 540.2, "rps_mean": 4.58, "s50_mean": 15.2, "qmax_mean": 15.73, "qmax_sd": 0.09, "age_adm_mean": 4.0, "is_baseline": false}, {"label": "No Cap", "age_cap_s": null, "hit_mean": 82.7, "hit_sd": 0.0, "t50_mean": 542.4, "t50_sd": 120.4, "t95_mean": 9639.7, "t95_sd": 551.2, "rps_mean": 4.73, "s50_mean": 14.57, "qmax_mean": 15.38, "qmax_sd": 0.48, "age_adm_mean": 0.0, "is_baseline": false}]}, "raw": [{"stage": 1, "run_id": "mmlu-reuse_on_lpm-p64-r1", "group": "mmlu (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=13.38s | 102.29 prog/s", "hit_pct": 85.01, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_off-p64-r1", "group": "mmlu (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=62.29s | 21.98 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_on_lpm-p64-r2", "group": "mmlu (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=13.80s | 99.18 prog/s", "hit_pct": 85.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_off-p64-r2", "group": "mmlu (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=62.60s | 21.87 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_on_lpm-p64-r3", "group": "mmlu (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=13.65s | 100.32 prog/s", "hit_pct": 85.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_off-p64-r3", "group": "mmlu (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=62.60s | 21.87 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_on_lpm-p1-r1", "group": "mmlu (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=73.43s | 18.64 prog/s", "hit_pct": 85.06, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_off-p1-r1", "group": "mmlu (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=112.69s | 12.15 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_on_lpm-p1-r2", "group": "mmlu (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=72.20s | 18.96 prog/s", "hit_pct": 85.06, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_off-p1-r2", "group": "mmlu (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=112.35s | 12.19 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_on_lpm-p1-r3", "group": "mmlu (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=72.86s | 18.79 prog/s", "hit_pct": 85.06, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mmlu-reuse_off-p1-r3", "group": "mmlu (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=112.28s | 12.19 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_on_lpm-p64-r1", "group": "hellaswag (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=3.88s | 51.60 prog/s", "hit_pct": 98.03, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_off-p64-r1", "group": "hellaswag (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=89.28s | 2.24 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_on_lpm-p64-r2", "group": "hellaswag (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=4.19s | 47.78 prog/s", "hit_pct": 98.02, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_off-p64-r2", "group": "hellaswag (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=88.68s | 2.26 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_on_lpm-p64-r3", "group": "hellaswag (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=4.19s | 47.72 prog/s", "hit_pct": 98.02, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_off-p64-r3", "group": "hellaswag (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=90.51s | 2.21 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_on_lpm-p1-r1", "group": "hellaswag (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=22.61s | 8.85 prog/s", "hit_pct": 98.12, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_off-p1-r1", "group": "hellaswag (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=94.28s | 2.12 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_on_lpm-p1-r2", "group": "hellaswag (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=23.21s | 8.62 prog/s", "hit_pct": 98.12, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_off-p1-r2", "group": "hellaswag (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=93.67s | 2.14 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_on_lpm-p1-r3", "group": "hellaswag (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=23.03s | 8.69 prog/s", "hit_pct": 98.12, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "hellaswag-reuse_off-p1-r3", "group": "hellaswag (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=97.87s | 2.04 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_on_lpm-p64-r1", "group": "mt_short (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=3.73s | 5.36 prog/s", "hit_pct": 60.43, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_off-p64-r1", "group": "mt_short (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=7.50s | 2.67 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_on_lpm-p64-r2", "group": "mt_short (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=4.68s | 4.27 prog/s", "hit_pct": 60.43, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_off-p64-r2", "group": "mt_short (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=7.22s | 2.77 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_on_lpm-p64-r3", "group": "mt_short (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=3.79s | 5.28 prog/s", "hit_pct": 60.43, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_off-p64-r3", "group": "mt_short (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=7.37s | 2.71 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_on_lpm-p1-r1", "group": "mt_short (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=11.38s | 1.76 prog/s", "hit_pct": 60.46, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_off-p1-r1", "group": "mt_short (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=15.05s | 1.33 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_on_lpm-p1-r2", "group": "mt_short (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=11.39s | 1.76 prog/s", "hit_pct": 60.46, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_off-p1-r2", "group": "mt_short (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=15.20s | 1.32 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_on_lpm-p1-r3", "group": "mt_short (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=11.75s | 1.70 prog/s", "hit_pct": 60.46, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_short-reuse_off-p1-r3", "group": "mt_short (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=15.15s | 1.32 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_on_lpm-p64-r1", "group": "mt_long (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=47.02s | 0.43 prog/s", "hit_pct": 74.34, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_off-p64-r1", "group": "mt_long (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=54.49s | 0.37 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_on_lpm-p64-r2", "group": "mt_long (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=47.13s | 0.42 prog/s", "hit_pct": 74.35, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_off-p64-r2", "group": "mt_long (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=54.73s | 0.37 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_on_lpm-p64-r3", "group": "mt_long (p=64)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=48.09s | 0.42 prog/s", "hit_pct": 74.35, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_off-p64-r3", "group": "mt_long (p=64)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=55.61s | 0.36 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_on_lpm-p1-r1", "group": "mt_long (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=430.56s | 0.05 prog/s", "hit_pct": 74.36, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_off-p1-r1", "group": "mt_long (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=437.40s | 0.05 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_on_lpm-p1-r2", "group": "mt_long (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=429.94s | 0.05 prog/s", "hit_pct": 74.36, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_off-p1-r2", "group": "mt_long (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=437.36s | 0.05 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_on_lpm-p1-r3", "group": "mt_long (p=1)", "condition": "reuse_on_lpm", "kv": 119411, "metric_main": "lat=429.93s | 0.05 prog/s", "hit_pct": 74.36, "errors": 0, "status": "adapted"}, {"stage": 1, "run_id": "mt_long-reuse_off-p1-r3", "group": "mt_long (p=1)", "condition": "reuse_off", "kv": 119411, "metric_main": "lat=437.11s | 0.05 prog/s", "hit_pct": 0.0, "errors": 0, "status": "adapted"}, {"stage": 2, "run_id": "s2-prefix_length-p0_t1_s16_c16-reuse_on_lpm-r1", "group": "prefix_length / p0_t1_s16_c16", "condition": "reuse_on_lpm", "kv": 46753, "metric_main": "TTFT p50=1320.4ms | p95=1321.2ms | 8.33 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-prefix_length-p0_t1_s16_c16-reuse_off-r1", "group": "prefix_length / p0_t1_s16_c16", "condition": "reuse_off", "kv": 46753, "metric_main": "TTFT p50=529.7ms | p95=530.7ms | 14.33 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-prefix_length-p1024_t1_s16_c16-reuse_on_lpm-r1", "group": "prefix_length / p1024_t1_s16_c16", "condition": "reuse_on_lpm", "kv": 46753, "metric_main": "TTFT p50=1369.9ms | p95=1799.5ms | 6.10 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-prefix_length-p1024_t1_s16_c16-reuse_off-r1", "group": "prefix_length / p1024_t1_s16_c16", "condition": "reuse_off", "kv": 46753, "metric_main": "TTFT p50=1272.3ms | p95=1607.4ms | 6.59 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-prefix_length-p2048_t1_s16_c16-reuse_on_lpm-r1", "group": "prefix_length / p2048_t1_s16_c16", "condition": "reuse_on_lpm", "kv": 46753, "metric_main": "TTFT p50=2153.0ms | p95=3245.6ms | 3.86 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-prefix_length-p2048_t1_s16_c16-reuse_off-r1", "group": "prefix_length / p2048_t1_s16_c16", "condition": "reuse_off", "kv": 46753, "metric_main": "TTFT p50=2080.7ms | p95=3173.6ms | 3.93 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-prefix_length-p3072_t1_s16_c16-reuse_on_lpm-r1", "group": "prefix_length / p3072_t1_s16_c16", "condition": "reuse_on_lpm", "kv": 46753, "metric_main": "TTFT p50=2928.0ms | p95=5534.6ms | 2.60 req/s", "hit_pct": 12.3, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-prefix_length-p3072_t1_s16_c16-reuse_off-r1", "group": "prefix_length / p3072_t1_s16_c16", "condition": "reuse_off", "kv": 46753, "metric_main": "TTFT p50=2919.0ms | p95=5932.1ms | 2.43 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-trajectory_turns-p1024_t1_s16_c16-reuse_on_lpm-r1", "group": "trajectory_turns / p1024_t1_s16_c16", "condition": "reuse_on_lpm", "kv": 46753, "metric_main": "TTFT p50=1278.4ms | p95=1615.4ms | 6.54 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-trajectory_turns-p1024_t1_s16_c16-reuse_off-r1", "group": "trajectory_turns / p1024_t1_s16_c16", "condition": "reuse_off", "kv": 46753, "metric_main": "TTFT p50=1272.6ms | p95=1607.8ms | 6.59 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-trajectory_turns-p1024_t4_s16_c16-reuse_on_lpm-r1", "group": "trajectory_turns / p1024_t4_s16_c16", "condition": "reuse_on_lpm", "kv": 46753, "metric_main": "TTFT p50=178.9ms | p95=1673.2ms | 11.26 req/s", "hit_pct": 72.9, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-trajectory_turns-p1024_t4_s16_c16-reuse_off-r1", "group": "trajectory_turns / p1024_t4_s16_c16", "condition": "reuse_off", "kv": 46753, "metric_main": "TTFT p50=1251.8ms | p95=1824.8ms | 6.09 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-trajectory_turns-p1024_t8_s16_c16-reuse_on_lpm-r1", "group": "trajectory_turns / p1024_t8_s16_c16", "condition": "reuse_on_lpm", "kv": 46753, "metric_main": "TTFT p50=186.9ms | p95=1541.7ms | 12.99 req/s", "hit_pct": 85.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-trajectory_turns-p1024_t8_s16_c16-reuse_off-r1", "group": "trajectory_turns / p1024_t8_s16_c16", "condition": "reuse_off", "kv": 46753, "metric_main": "TTFT p50=1277.3ms | p95=2159.6ms | 5.50 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c1_m026-reuse_on_lpm-r1", "group": "concurrency / p1024_t4_s32_g8_c1_m026", "condition": "reuse_on_lpm", "kv": 16075, "metric_main": "TTFT p50=18652.7ms | p95=23722.8ms | 1.52 req/s", "hit_pct": 81.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c1_m026-reuse_off-r1", "group": "concurrency / p1024_t4_s32_g8_c1_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=22313.9ms | p95=26025.5ms | 1.35 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c4_m026-reuse_on_lpm-r1", "group": "concurrency / p1024_t4_s32_g8_c4_m026", "condition": "reuse_on_lpm", "kv": 16075, "metric_main": "TTFT p50=4385.3ms | p95=5140.1ms | 5.71 req/s", "hit_pct": 82.1, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c4_m026-reuse_off-r1", "group": "concurrency / p1024_t4_s32_g8_c4_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=7230.5ms | p95=7894.1ms | 3.83 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c16_m026-reuse_on_lpm-r1", "group": "concurrency / p1024_t4_s32_g8_c16_m026", "condition": "reuse_on_lpm", "kv": 16075, "metric_main": "TTFT p50=866.6ms | p95=2516.5ms | 13.69 req/s", "hit_pct": 81.5, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c16_m026-reuse_off-r1", "group": "concurrency / p1024_t4_s32_g8_c16_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=3447.4ms | p95=4924.6ms | 5.90 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c32_m026-reuse_on_lpm-r1", "group": "concurrency / p1024_t4_s32_g8_c32_m026", "condition": "reuse_on_lpm", "kv": 16075, "metric_main": "TTFT p50=317.6ms | p95=2619.6ms | 0.25 req/s", "hit_pct": 81.8, "errors": 32, "status": "warn:cuda_oom"}, {"stage": 2, "run_id": "s2-concurrency-p1024_t4_s32_g8_c32_m026-reuse_off-r1", "group": "concurrency / p1024_t4_s32_g8_c32_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=3785.7ms | p95=5642.4ms | 5.15 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_on_lpm-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3873.2ms | p95=5012.4ms | 4.04 req/s", "hit_pct": 41.1, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_off-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5158.8ms | p95=6727.6ms | 3.13 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_on_lpm-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3981.9ms | p95=5629.2ms | 3.60 req/s", "hit_pct": 37.2, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_off-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5022.2ms | p95=6487.0ms | 3.08 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_on_lpm-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d2p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2650.2ms | p95=6649.6ms | 3.51 req/s", "hit_pct": 46.2, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_off-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d2p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=3834.3ms | p95=4980.2ms | 3.12 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_on_lpm-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d5p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=465.5ms | p95=1802.2ms | 3.60 req/s", "hit_pct": 48.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_off-r1", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d5p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=1239.1ms | p95=2036.7ms | 3.14 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_on_lpm-r1", "group": "cache_pressure_workset / p1536_t4_s24_g1_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2908.6ms | p95=3389.4ms | 5.48 req/s", "hit_pct": 91.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_off-r1", "group": "cache_pressure_workset / p1536_t4_s24_g1_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5563.7ms | p95=6253.3ms | 3.38 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_on_lpm-r1", "group": "cache_pressure_workset / p1536_t4_s24_g4_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3028.1ms | p95=3614.5ms | 5.23 req/s", "hit_pct": 87.8, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_off-r1", "group": "cache_pressure_workset / p1536_t4_s24_g4_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5578.5ms | p95=6165.9ms | 3.37 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r1", "group": "cache_pressure_workset / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=5064.2ms | p95=6358.9ms | 3.45 req/s", "hit_pct": 17.1, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_off-r1", "group": "cache_pressure_workset / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5578.3ms | p95=6203.0ms | 3.37 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_on_lpm-r1", "group": "cache_pressure_workset / p1536_t4_s24_g24_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=5542.5ms | p95=6075.8ms | 3.40 req/s", "hit_pct": 0.7, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_off-r1", "group": "cache_pressure_workset / p1536_t4_s24_g24_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5518.4ms | p95=6113.1ms | 3.40 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=4828.1ms | p95=5771.7ms | 3.72 req/s", "hit_pct": 20.7, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_off-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5531.8ms | p95=6442.8ms | 3.35 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_on_lpm-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m026", "condition": "reuse_on_lpm", "kv": 16075, "metric_main": "TTFT p50=4508.5ms | p95=5203.9ms | 3.96 req/s", "hit_pct": 35.3, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_off-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=5595.6ms | p95=6165.7ms | 3.35 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_on_lpm-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m035", "condition": "reuse_on_lpm", "kv": 30607, "metric_main": "TTFT p50=2360.1ms | p95=4036.8ms | 6.11 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_off-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m035", "condition": "reuse_off", "kv": 30607, "metric_main": "TTFT p50=5412.9ms | p95=6109.5ms | 3.44 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_on_lpm-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m085", "condition": "reuse_on_lpm", "kv": 111338, "metric_main": "TTFT p50=2429.6ms | p95=3943.5ms | 6.03 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_off-r1", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m085", "condition": "reuse_off", "kv": 111338, "metric_main": "TTFT p50=5550.7ms | p95=5946.0ms | 3.55 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r2p0_m024-reuse_on_lpm-r1", "group": "arrival_rate / p1536_t4_s24_g8_c5_d1p5_r2p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2449.1ms | p95=3611.3ms | 4.24 req/s", "hit_pct": 50.8, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r2p0_m024-reuse_off-r1", "group": "arrival_rate / p1536_t4_s24_g8_c5_d1p5_r2p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=4221.9ms | p95=5488.1ms | 3.12 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r4p0_m024-reuse_on_lpm-r1", "group": "arrival_rate / p1536_t4_s24_g8_c5_d1p5_r4p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3060.9ms | p95=4691.1ms | 3.79 req/s", "hit_pct": 53.5, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r4p0_m024-reuse_off-r1", "group": "arrival_rate / p1536_t4_s24_g8_c5_d1p5_r4p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=3849.8ms | p95=5165.6ms | 3.28 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r8p0_m024-reuse_on_lpm-r1", "group": "arrival_rate / p1536_t4_s24_g8_c5_d1p5_r8p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2201.1ms | p95=3545.8ms | 4.28 req/s", "hit_pct": 54.4, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-arrival_rate-p1536_t4_s24_g8_c5_d1p5_r8p0_m024-reuse_off-r1", "group": "arrival_rate / p1536_t4_s24_g8_c5_d1p5_r8p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=4628.9ms | p95=6149.6ms | 3.05 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_on_lpm-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=4305.6ms | p95=5787.9ms | 3.54 req/s", "hit_pct": 33.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_off-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5169.9ms | p95=6764.3ms | 3.12 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_on_lpm-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=4297.7ms | p95=5636.7ms | 3.63 req/s", "hit_pct": 35.4, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p0_m024-reuse_off-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5186.8ms | p95=6935.3ms | 3.17 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_on_lpm-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3373.1ms | p95=4855.0ms | 3.92 req/s", "hit_pct": 41.9, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_off-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5019.3ms | p95=6251.1ms | 3.11 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_on_lpm-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3762.6ms | p95=4803.6ms | 3.68 req/s", "hit_pct": 41.7, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d0p5_m024-reuse_off-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=4340.0ms | p95=5994.4ms | 3.35 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_on_lpm-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d2p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2428.2ms | p95=3419.0ms | 3.83 req/s", "hit_pct": 47.1, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_off-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d2p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=3851.1ms | p95=4740.2ms | 3.14 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_on_lpm-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d2p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3216.0ms | p95=4224.9ms | 3.48 req/s", "hit_pct": 26.2, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d2p0_m024-reuse_off-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d2p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=3251.0ms | p95=4614.6ms | 3.35 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_on_lpm-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d5p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=398.5ms | p95=931.3ms | 3.69 req/s", "hit_pct": 49.8, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_off-r2", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d5p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=1221.6ms | p95=2183.0ms | 3.09 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_on_lpm-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d5p0_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=478.8ms | p95=1282.5ms | 3.55 req/s", "hit_pct": 41.7, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-tool_delay-p1536_t4_s24_g8_c5_r4_d5p0_m024-reuse_off-r3", "group": "tool_delay / p1536_t4_s24_g8_c5_r4_d5p0_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=1309.3ms | p95=2156.5ms | 3.08 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_on_lpm-r2", "group": "cache_pressure_workset / p1536_t4_s24_g1_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2919.4ms | p95=3437.5ms | 5.45 req/s", "hit_pct": 90.9, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_off-r2", "group": "cache_pressure_workset / p1536_t4_s24_g1_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5536.1ms | p95=6292.4ms | 3.38 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_on_lpm-r3", "group": "cache_pressure_workset / p1536_t4_s24_g1_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2370.7ms | p95=3240.3ms | 6.05 req/s", "hit_pct": 91.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g1_c5_d0p5_m024-reuse_off-r3", "group": "cache_pressure_workset / p1536_t4_s24_g1_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5480.8ms | p95=6132.7ms | 3.40 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_on_lpm-r2", "group": "cache_pressure_workset / p1536_t4_s24_g4_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=3018.9ms | p95=3478.7ms | 5.27 req/s", "hit_pct": 87.9, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_off-r2", "group": "cache_pressure_workset / p1536_t4_s24_g4_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5592.1ms | p95=6232.4ms | 3.37 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_on_lpm-r3", "group": "cache_pressure_workset / p1536_t4_s24_g4_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=2945.0ms | p95=3379.6ms | 5.39 req/s", "hit_pct": 88.1, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g4_c5_d0p5_m024-reuse_off-r3", "group": "cache_pressure_workset / p1536_t4_s24_g4_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5543.0ms | p95=6123.8ms | 3.40 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r2", "group": "cache_pressure_workset / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=4682.5ms | p95=5475.6ms | 3.81 req/s", "hit_pct": 25.3, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_off-r2", "group": "cache_pressure_workset / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5543.6ms | p95=6304.7ms | 3.37 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r3", "group": "cache_pressure_workset / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=4969.4ms | p95=5899.6ms | 3.65 req/s", "hit_pct": 18.9, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g12_c5_d0p5_m024-reuse_off-r3", "group": "cache_pressure_workset / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5557.3ms | p95=6157.0ms | 3.38 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_on_lpm-r2", "group": "cache_pressure_workset / p1536_t4_s24_g24_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=5600.6ms | p95=6665.5ms | 3.29 req/s", "hit_pct": 0.7, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_off-r2", "group": "cache_pressure_workset / p1536_t4_s24_g24_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5568.2ms | p95=6163.6ms | 3.36 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_on_lpm-r3", "group": "cache_pressure_workset / p1536_t4_s24_g24_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=5596.6ms | p95=6415.9ms | 3.29 req/s", "hit_pct": 0.7, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_workset-p1536_t4_s24_g24_c5_d0p5_m024-reuse_off-r3", "group": "cache_pressure_workset / p1536_t4_s24_g24_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5567.6ms | p95=6174.9ms | 3.38 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=4942.4ms | p95=5535.2ms | 3.68 req/s", "hit_pct": 24.4, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_off-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5797.3ms | p95=8550.5ms | 3.00 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_on_lpm-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_on_lpm", "kv": 12846, "metric_main": "TTFT p50=5405.5ms | p95=6989.5ms | 3.26 req/s", "hit_pct": 11.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m024-reuse_off-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=6246.9ms | p95=10799.8ms | 2.69 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_on_lpm-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m026", "condition": "reuse_on_lpm", "kv": 16075, "metric_main": "TTFT p50=4700.9ms | p95=5158.6ms | 3.89 req/s", "hit_pct": 35.3, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_off-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=5581.2ms | p95=6185.1ms | 3.37 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_on_lpm-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m026", "condition": "reuse_on_lpm", "kv": 16075, "metric_main": "TTFT p50=4507.7ms | p95=5165.4ms | 4.00 req/s", "hit_pct": 34.4, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m026-reuse_off-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=5577.2ms | p95=6157.8ms | 3.36 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_on_lpm-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m035", "condition": "reuse_on_lpm", "kv": 30607, "metric_main": "TTFT p50=2360.2ms | p95=4001.4ms | 6.09 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_off-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m035", "condition": "reuse_off", "kv": 30607, "metric_main": "TTFT p50=5449.3ms | p95=11876.8ms | 2.82 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_on_lpm-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m035", "condition": "reuse_on_lpm", "kv": 30607, "metric_main": "TTFT p50=2463.7ms | p95=6988.5ms | 5.06 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m035-reuse_off-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m035", "condition": "reuse_off", "kv": 30607, "metric_main": "TTFT p50=5686.9ms | p95=8003.3ms | 3.16 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_on_lpm-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m085", "condition": "reuse_on_lpm", "kv": 111338, "metric_main": "TTFT p50=2378.0ms | p95=5887.1ms | 5.46 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_off-r2", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m085", "condition": "reuse_off", "kv": 111338, "metric_main": "TTFT p50=5755.3ms | p95=6862.5ms | 3.38 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_on_lpm-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m085", "condition": "reuse_on_lpm", "kv": 111338, "metric_main": "TTFT p50=2398.8ms | p95=3946.9ms | 6.09 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 2, "run_id": "s2-cache_pressure_capacity-p1536_t4_s24_g12_c5_d0p5_m085-reuse_off-r3", "group": "cache_pressure_capacity / p1536_t4_s24_g12_c5_d0p5_m085", "condition": "reuse_off", "kv": 111338, "metric_main": "TTFT p50=5522.9ms | p95=5953.5ms | 3.52 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_off-r1", "group": "comparison / workset_g12_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5509.7ms | p95=6095.6ms | qmax=5.74s | 3.40 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_stock_lpm-r1", "group": "comparison / workset_g12_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=614.2ms | p95=4757.9ms | qmax=0.06s | 0.71 req/s", "hit_pct": 65.7, "errors": 21, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_fcfs_proxy-r1", "group": "comparison / workset_g12_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=5082.5ms | p95=5951.9ms | qmax=5.91s | 3.57 req/s", "hit_pct": 13.4, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_prefix_age-r1", "group": "comparison / workset_g12_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=438.9ms | p95=9414.3ms | qmax=10.13s | 4.81 req/s", "hit_pct": 80.8, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_off-r2", "group": "comparison / workset_g12_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5566.0ms | p95=6242.2ms | qmax=5.79s | 3.37 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_stock_lpm-r2", "group": "comparison / workset_g12_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=615.2ms | p95=4740.9ms | qmax=0.05s | 0.71 req/s", "hit_pct": 64.1, "errors": 21, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_fcfs_proxy-r2", "group": "comparison / workset_g12_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=5215.9ms | p95=5960.3ms | qmax=5.57s | 3.54 req/s", "hit_pct": 14.3, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_prefix_age-r2", "group": "comparison / workset_g12_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=463.4ms | p95=9717.8ms | qmax=10.45s | 4.69 req/s", "hit_pct": 82.4, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_off-r3", "group": "comparison / workset_g12_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5539.1ms | p95=6121.4ms | qmax=5.69s | 3.40 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_stock_lpm-r3", "group": "comparison / workset_g12_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=826.7ms | p95=5649.8ms | qmax=0.05s | 4.82 req/s", "hit_pct": 63.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_fcfs_proxy-r3", "group": "comparison / workset_g12_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=4892.8ms | p95=5467.6ms | qmax=5.63s | 3.74 req/s", "hit_pct": 21.6, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g12_m024-reuse_on_prefix_age-r3", "group": "comparison / workset_g12_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=457.6ms | p95=9663.0ms | qmax=10.40s | 4.70 req/s", "hit_pct": 80.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_off-r1", "group": "comparison / workset_g24_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5539.7ms | p95=6175.6ms | qmax=5.72s | 3.39 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_stock_lpm-r1", "group": "comparison / workset_g24_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=2983.9ms | p95=6700.0ms | qmax=0.05s | 4.04 req/s", "hit_pct": 27.2, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_fcfs_proxy-r1", "group": "comparison / workset_g24_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=5562.2ms | p95=6143.3ms | qmax=5.72s | 3.39 req/s", "hit_pct": 0.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_prefix_age-r1", "group": "comparison / workset_g24_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=2214.8ms | p95=8952.8ms | qmax=9.69s | 3.53 req/s", "hit_pct": 8.9, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_off-r2", "group": "comparison / workset_g24_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5627.3ms | p95=6399.2ms | qmax=5.74s | 3.34 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_stock_lpm-r2", "group": "comparison / workset_g24_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=3616.2ms | p95=12728.7ms | qmax=0.06s | 0.86 req/s", "hit_pct": 9.7, "errors": 14, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_fcfs_proxy-r2", "group": "comparison / workset_g24_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=5554.7ms | p95=6205.8ms | qmax=5.92s | 3.35 req/s", "hit_pct": 0.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_prefix_age-r2", "group": "comparison / workset_g24_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=2944.0ms | p95=9316.6ms | qmax=9.70s | 3.47 req/s", "hit_pct": 10.8, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_off-r3", "group": "comparison / workset_g24_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=5573.0ms | p95=6135.5ms | qmax=5.81s | 3.38 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_stock_lpm-r3", "group": "comparison / workset_g24_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=2764.2ms | p95=6323.8ms | qmax=0.04s | 0.76 req/s", "hit_pct": 24.2, "errors": 18, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_fcfs_proxy-r3", "group": "comparison / workset_g24_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=5719.3ms | p95=7755.7ms | qmax=7.11s | 3.19 req/s", "hit_pct": 0.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-workset_g24_m024-reuse_on_prefix_age-r3", "group": "comparison / workset_g24_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=5690.0ms | p95=10153.1ms | qmax=10.59s | 3.00 req/s", "hit_pct": 6.8, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_off-r1", "group": "comparison / a10g_g12_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=5530.6ms | p95=6127.4ms | qmax=5.71s | 3.39 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_stock_lpm-r1", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_stock_lpm", "kv": 16075, "metric_main": "TTFT p50=983.8ms | p95=1570.6ms | qmax=0.05s | 0.14 req/s", "hit_pct": 45.6, "errors": 24, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_fcfs_proxy-r1", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_fcfs_proxy", "kv": 16075, "metric_main": "TTFT p50=4634.3ms | p95=5385.7ms | qmax=5.25s | 3.94 req/s", "hit_pct": 31.6, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_prefix_age-r1", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_prefix_age", "kv": 16075, "metric_main": "TTFT p50=291.2ms | p95=8561.1ms | qmax=9.18s | 5.46 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_off-r2", "group": "comparison / a10g_g12_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=5597.1ms | p95=6164.0ms | qmax=5.85s | 3.35 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_stock_lpm-r2", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_stock_lpm", "kv": 16075, "metric_main": "TTFT p50=1115.7ms | p95=1703.5ms | qmax=0.15s | 0.14 req/s", "hit_pct": 45.6, "errors": 24, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_fcfs_proxy-r2", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_fcfs_proxy", "kv": 16075, "metric_main": "TTFT p50=4554.9ms | p95=5230.8ms | qmax=5.57s | 3.93 req/s", "hit_pct": 34.4, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_prefix_age-r2", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_prefix_age", "kv": 16075, "metric_main": "TTFT p50=442.8ms | p95=9271.1ms | qmax=10.00s | 4.96 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_off-r3", "group": "comparison / a10g_g12_m026", "condition": "reuse_off", "kv": 16075, "metric_main": "TTFT p50=5508.1ms | p95=6114.0ms | qmax=5.70s | 3.40 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_stock_lpm-r3", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_stock_lpm", "kv": 16075, "metric_main": "TTFT p50=1142.1ms | p95=1727.3ms | qmax=0.07s | 0.14 req/s", "hit_pct": 45.6, "errors": 24, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_fcfs_proxy-r3", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_fcfs_proxy", "kv": 16075, "metric_main": "TTFT p50=4621.6ms | p95=6477.7ms | qmax=7.23s | 3.66 req/s", "hit_pct": 33.5, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-a10g_g12_m026-reuse_on_prefix_age-r3", "group": "comparison / a10g_g12_m026", "condition": "reuse_on_prefix_age", "kv": 16075, "metric_main": "TTFT p50=328.6ms | p95=8654.8ms | qmax=9.26s | 5.44 req/s", "hit_pct": 84.6, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_off-r1", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=4350.0ms | p95=6024.3ms | qmax=5.43s | 3.34 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_stock_lpm-r1", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=410.8ms | p95=3974.8ms | qmax=0.00s | 6.02 req/s", "hit_pct": 66.1, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_fcfs_proxy-r1", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=3981.8ms | p95=5190.6ms | qmax=4.92s | 3.59 req/s", "hit_pct": 36.2, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_prefix_age-r1", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=596.5ms | p95=8596.6ms | qmax=8.61s | 4.59 req/s", "hit_pct": 77.1, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_off-r2", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=4313.6ms | p95=6043.4ms | qmax=5.43s | 3.34 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_stock_lpm-r2", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=398.0ms | p95=1473.1ms | qmax=0.01s | 0.43 req/s", "hit_pct": 55.4, "errors": 24, "status": "warn:cuda_oom"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_fcfs_proxy-r2", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=2960.4ms | p95=4412.8ms | qmax=4.15s | 4.20 req/s", "hit_pct": 45.4, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_prefix_age-r2", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=604.7ms | p95=8760.2ms | qmax=8.65s | 4.62 req/s", "hit_pct": 73.8, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_off-r3", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_off", "kv": 12846, "metric_main": "TTFT p50=4768.4ms | p95=7688.9ms | qmax=7.41s | 3.07 req/s", "hit_pct": 0.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_stock_lpm-r3", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_stock_lpm", "kv": 12846, "metric_main": "TTFT p50=418.3ms | p95=4115.2ms | qmax=0.01s | 5.85 req/s", "hit_pct": 64.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_fcfs_proxy-r3", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_fcfs_proxy", "kv": 12846, "metric_main": "TTFT p50=4119.8ms | p95=5027.2ms | qmax=4.95s | 3.60 req/s", "hit_pct": 36.2, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-tool_delay_g8_m024-reuse_on_prefix_age-r3", "group": "comparison / tool_delay_g8_m024", "condition": "reuse_on_prefix_age", "kv": 12846, "metric_main": "TTFT p50=426.0ms | p95=8365.0ms | qmax=8.60s | 4.90 req/s", "hit_pct": 79.3, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap2p0-r1", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=2.0s)", "kv": 12846, "metric_main": "TTFT p50=4372.5ms | p95=5470.4ms | qmax=5.21s | 3.91 req/s", "hit_pct": 31.6, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap2p0-r2", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=2.0s)", "kv": 12846, "metric_main": "TTFT p50=4361.2ms | p95=5462.8ms | qmax=5.09s | 4.04 req/s", "hit_pct": 35.3, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap2p0-r3", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=2.0s)", "kv": 12846, "metric_main": "TTFT p50=4625.7ms | p95=5275.3ms | qmax=4.95s | 3.93 req/s", "hit_pct": 31.6, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap5p0-r1", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=5.0s)", "kv": 12846, "metric_main": "TTFT p50=1871.3ms | p95=7107.6ms | qmax=7.85s | 4.21 req/s", "hit_pct": 64.5, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap5p0-r2", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=5.0s)", "kv": 12846, "metric_main": "TTFT p50=1880.4ms | p95=7967.1ms | qmax=7.87s | 4.46 req/s", "hit_pct": 62.0, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap5p0-r3", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=5.0s)", "kv": 12846, "metric_main": "TTFT p50=1818.5ms | p95=6999.8ms | qmax=7.74s | 4.32 req/s", "hit_pct": 60.8, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap8p0-r1", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=8.0s)", "kv": 12846, "metric_main": "TTFT p50=463.4ms | p95=9816.2ms | qmax=10.57s | 4.65 req/s", "hit_pct": 80.8, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap8p0-r2", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=8.0s)", "kv": 12846, "metric_main": "TTFT p50=458.3ms | p95=9403.0ms | qmax=10.14s | 4.75 req/s", "hit_pct": 80.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap8p0-r3", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=8.0s)", "kv": 12846, "metric_main": "TTFT p50=465.8ms | p95=9836.5ms | qmax=10.58s | 4.65 req/s", "hit_pct": 80.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap15p0-r1", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=15.0s)", "kv": 12846, "metric_main": "TTFT p50=604.7ms | p95=10731.0ms | qmax=15.80s | 4.66 req/s", "hit_pct": 82.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap15p0-r2", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=15.0s)", "kv": 12846, "metric_main": "TTFT p50=649.3ms | p95=9786.3ms | qmax=15.76s | 4.67 req/s", "hit_pct": 82.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-cap15p0-r3", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (cap=15.0s)", "kv": 12846, "metric_main": "TTFT p50=682.4ms | p95=10712.5ms | qmax=15.63s | 4.41 req/s", "hit_pct": 80.1, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-capinf-r1", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (no_cap)", "kv": 12846, "metric_main": "TTFT p50=675.4ms | p95=9584.3ms | qmax=15.92s | 4.63 req/s", "hit_pct": 82.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-capinf-r2", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (no_cap)", "kv": 12846, "metric_main": "TTFT p50=510.8ms | p95=10216.6ms | qmax=15.01s | 4.84 req/s", "hit_pct": 82.7, "errors": 0, "status": "ok"}, {"stage": 3, "run_id": "s3-age-workset_g12_m024-capinf-r3", "group": "age_ablation / workset_g12_m024", "condition": "reuse_on_prefix_age (no_cap)", "kv": 12846, "metric_main": "TTFT p50=440.8ms | p95=9118.3ms | qmax=15.20s | 4.73 req/s", "hit_pct": 82.7, "errors": 0, "status": "ok"}]};
+
+function esc(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function renderHBarSVG(items, opts = {}) {
+  const width = opts.width || 560;
+  const labelW = opts.labelW || 168;
+  const rightPad = opts.rightPad || 130;
+  const barH = opts.barH || 18;
+  const rowGap = opts.rowGap || 30;
+  const maxVal = opts.maxVal || Math.max(...items.map(d => Math.max(d.value || 0, d.marker || 0)), 1);
+  const axisW = width - labelW - rightPad;
+  let y = 14;
+  let body = "";
+  if (opts.band) {
+    const x1 = labelW + axisW * (opts.band[0] / maxVal);
+    const x2 = labelW + axisW * (opts.band[1] / maxVal);
+    const totalH = items.length * rowGap + 12;
+    body += `<rect x="${x1.toFixed(1)}" y="6" width="${(x2 - x1).toFixed(1)}" height="${totalH}" fill="#dcfce7" opacity="0.55"/>`;
+    body += `<text x="${((x1+x2)/2).toFixed(1)}" y="18" text-anchor="middle" font-size="10" font-weight="600" fill="#15803d">${esc(opts.bandLabel || "")}</text>`;
+    y += 14;
+  }
+  for (const it of items) {
+    if (it.divider) {
+      y += 6;
+      body += `<line x1="8" y1="${y}" x2="${width-8}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="4 3"/>`;
+      body += `<text x="10" y="${y+14}" font-size="10.5" font-weight="700" fill="#64748b">${esc(it.divider)}</text>`;
+      y += 22;
+      continue;
+    }
+    const val = Math.max(0, it.value || 0);
+    const len = axisW * (val / maxVal);
+    body += `<text x="6" y="${y + barH - 4}" font-size="11.5" fill="#1e293b" font-weight="${it.bold ? 700 : 500}">${esc(it.label)}</text>`;
+    body += `<rect x="${labelW}" y="${y}" width="${axisW}" height="${barH}" rx="4" fill="#f1f5f9"/>`;
+    if (it.marker != null) {
+      const mlen = axisW * (Math.min(maxVal, it.marker) / maxVal);
+      body += `<rect x="${labelW}" y="${y + 4}" width="${mlen.toFixed(1)}" height="${barH - 8}" rx="3" fill="${it.markerColor || '#cbd5e1'}" opacity="0.7"/>`;
+    }
+    body += `<rect x="${labelW}" y="${y}" width="${len.toFixed(1)}" height="${barH}" rx="4" fill="${it.color || '#1d4ed8'}"/>`;
+    if (it.refLine != null) {
+      const rx = labelW + axisW * (Math.min(maxVal, it.refLine) / maxVal);
+      body += `<line x1="${rx.toFixed(1)}" y1="${y - 2}" x2="${rx.toFixed(1)}" y2="${y + barH + 2}" stroke="#0f172a" stroke-width="2" stroke-dasharray="3 2"/>`;
+    }
+    const textX = labelW + Math.max(len, it.marker ? axisW * (Math.min(maxVal, it.marker) / maxVal) : 0) + 7;
+    body += `<text x="${Math.min(textX, labelW + axisW + 8).toFixed(1)}" y="${y + barH - 4}" font-size="11" font-weight="600" fill="#334155">${esc(it.anno || "")}</text>`;
+    y += rowGap;
+  }
+  return `<svg viewBox="0 0 ${width} ${y + 10}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+}
+
+// ---------------- STAGE 1 ----------------
+function renderStage1(par) {
+  const subset = DATA.stage1.filter(d => d.parallel === par);
+  const paperCtx = par === 64
+    ? [{ label: "Paper Fig. 5 (vs vLLM/etc.)", value: 6.4, color: "#94a3b8", anno: "up to 6.4× (adapted ctx)" },
+       { label: "Blog Fig. 1 (vs TGI/etc.)", value: 5.0, color: "#94a3b8", anno: "up to 5.0× (adapted ctx)" }]
+    : [{ label: "Paper Fig. 6 (vs vLLM/etc.)", value: 3.7, color: "#94a3b8", anno: "up to 3.7× (adapted ctx)" }];
+
+  const spItems = subset.map(d => ({
+    label: `${d.short_label} (p=${d.parallel})`,
+    value: d.speedup,
+    color: "#d97706",
+    bold: true,
+    anno: `${d.speedup.toFixed(2)}× adapted`,
+  }));
+  spItems.push({ divider: "Published Cross-System Context (Separate Axis)" });
+  spItems.push(...paperCtx);
+  document.getElementById("s1-speedup-chart").innerHTML = renderHBarSVG(spItems, {
+    labelW: 165, rightPad: 155,
+  });
+
+  const hitItems = subset.map(d => ({
+    label: `${d.short_label} (p=${d.parallel})`,
+    value: d.on_hit_pct,
+    color: "#15803d",
+    bold: true,
+    anno: `${d.on_hit_pct.toFixed(1)}% (off: 0.0%)`,
+  }));
+  document.getElementById("s1-hit-chart").innerHTML = renderHBarSVG(hitItems, {
+    maxVal: 100, labelW: 145, rightPad: 145,
+    band: [50, 99], bandLabel: "Paper Fig. 13 Range (50%–99%)",
+  });
+}
+
+function populateStage1Table() {
+  const tbody = document.querySelector("#s1-table tbody");
+  tbody.innerHTML = DATA.stage1.map(d => `
+    <tr>
+      <td><strong>${esc(d.label)}</strong> <span class="badge amber">adapted</span></td>
+      <td class="num">${d.parallel}</td>
+      <td class="num">${d.on_lat_mean.toFixed(2)} ± ${d.on_lat_sd.toFixed(2)}</td>
+      <td class="num">${d.off_lat_mean.toFixed(2)} ± ${d.off_lat_sd.toFixed(2)}</td>
+      <td class="num">${d.on_pps_mean.toFixed(2)} / ${d.off_pps_mean.toFixed(2)}</td>
+      <td class="num"><strong>${d.speedup.toFixed(2)}×</strong></td>
+      <td class="num"><span class="badge green">${d.on_hit_pct.toFixed(2)}%</span></td>
+      <td class="num">${d.on_acc != null ? `${d.on_acc.toFixed(3)} / ${d.off_acc.toFixed(3)}` : "n/a"}</td>
+      <td class="num">${d.on_total_tokens.toLocaleString()} / ${d.off_total_tokens.toLocaleString()}</td>
+    </tr>
+  `).join("");
+}
+
+document.querySelectorAll("#s1-tabs .tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#s1-tabs .tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderStage1(Number(btn.dataset.par));
+  });
+});
+
+// ---------------- STAGE 2 ----------------
+const S2_NOTES = {
+  cache_pressure_workset: "<strong>Working-Set Cliff (n=3, 12,846 KV tokens):</strong> Holding KV capacity fixed at 12.8K tokens while scaling distinct prefixes from <code>g=1 → 24</code> collapses achieved hit rate from <strong>91.0% → 0.7%</strong>, completely erasing RadixAttention's TTFT advantage (<strong>2.02× → 0.99×</strong>).",
+  cache_pressure_capacity: "<strong>KV Capacity Cliff (n=3, g=12 distinct prefixes):</strong> Holding the 12-prefix workload fixed while expanding KV capacity from <code>12.8K</code> (<code>m=0.24</code>) → <code>16.1K</code> (A10G equiv.) → <code>30.6K</code> restores hit rate from <strong>18.9% → 35.0% → 84.6%</strong> and TTFT speedup from <strong>1.16× → 2.30×</strong>.",
+  tool_delay: "<strong>Intervening Tool Delay (n=3, g=8, staggered r=4/s, 12.8K KV):</strong> Across <code>0.0s–5.0s</code> pauses, LRU eviction caps hit rate at <strong>36.7%–46.5%</strong> (losing 41–51 pp vs. 87.6% theoretical). Longer delays drain queue saturation but never recover full prefix residency.",
+  trajectory_turns: "<strong>Trajectory Growth (1 → 4 → 8 turns, 46.8K KV):</strong> When KV capacity fits the working set, multi-turn growth transforms a cold single-turn stampede (<strong>0.0%</strong> hit, 1.00×) into <strong>72.9%–85.6%</strong> hit rate and <strong>6.83×–7.00×</strong> lower TTFT.",
+  prefix_length: "<strong>Cold-Burst Stampede (turns=1, s=16, c=16):</strong> SGLang v0.1.5 inserts prefixes only at request finish. Simultaneous cold bursts batch together before insertion, giving <strong>0.0%–12.3%</strong> reuse despite <strong>88.6%–92.0%</strong> theoretical overlap.",
+  concurrency: "<strong>Concurrency &amp; Radix-Pinning OOM (A10G-like 16.1K KV):</strong> Scaling concurrency <code>1 → 16</code> boosts speedup from <code>1.20× → 3.98×</code>, but <code>c=32</code> pins <code>16,042 / 16,075</code> KV slots (<code>token usage=1.00</code>), crashing SGLang with <code>Decode out of memory</code> (<strong>32 failed requests</strong>) while <code>reuse_off</code> completes cleanly.",
+  arrival_rate: "<strong>Fixed Arrival Rate (r=2, 4, 8 sess/s, delay=1.5s, 12.8K KV):</strong> Under continuous staggered arrivals, achieved hit rate plateaus around <strong>50.8%–54.4%</strong> (vs. 87.6% theoretical), yielding <strong>1.26×–2.10×</strong> TTFT speedup.",
+};
+
+function renderStage2(sweep) {
+  const items = DATA.stage2[sweep] || [];
+  document.getElementById("s2-sweep-note").innerHTML = S2_NOTES[sweep] || "";
+
+  const ttftItems = [];
+  for (const d of items) {
+    ttftItems.push({
+      label: `${d.short} · off`,
+      value: d.off_t50_mean,
+      color: "#94a3b8",
+      anno: `${d.off_t50_mean.toFixed(0)} ms`,
+    });
+    ttftItems.push({
+      label: `${d.short} · on`,
+      value: d.on_t50_mean,
+      color: d.on_errors > 0 ? "#dc2626" : "#d97706",
+      bold: true,
+      anno: `${d.on_t50_mean.toFixed(0)} ms (${d.speedup ? d.speedup.toFixed(2)+'×' : 'n/a'}${d.on_errors ? ', OOM!' : ''})`,
+    });
+  }
+  document.getElementById("s2-ttft-chart").innerHTML = renderHBarSVG(ttftItems, {
+    width: 585, labelW: 165, rightPad: 170, barH: 15, rowGap: 24,
+  });
+
+  const hitItems = items.map(d => ({
+    label: d.short,
+    value: d.on_hit_mean,
+    refLine: d.theo_hit_pct,
+    color: d.on_hit_mean < 45 ? "#dc2626" : "#15803d",
+    bold: true,
+    anno: `${d.on_hit_mean.toFixed(1)}% (theo ${d.theo_hit_pct.toFixed(1)}%)`,
+  }));
+  document.getElementById("s2-hit-chart").innerHTML = renderHBarSVG(hitItems, {
+    maxVal: 100, labelW: 145, rightPad: 155, barH: 20, rowGap: 34,
+  });
+
+  const tbody = document.querySelector("#s2-table tbody");
+  tbody.innerHTML = items.map(d => `
+    <tr>
+      <td><strong>${esc(d.short)}</strong><br><span style="font-size:0.75rem;color:#64748b">${esc(d.experiment_name)}</span></td>
+      <td class="num">${d.n}</td>
+      <td class="num">${d.kv_tokens.toLocaleString()}</td>
+      <td class="num">${d.n > 1 ? `${d.on_t50_mean.toFixed(1)} ± ${d.on_t50_sd.toFixed(1)}` : d.on_t50_mean.toFixed(1)}</td>
+      <td class="num">${d.n > 1 ? `${d.off_t50_mean.toFixed(1)} ± ${d.off_t50_sd.toFixed(1)}` : d.off_t50_mean.toFixed(1)}</td>
+      <td class="num"><strong>${d.speedup ? d.speedup.toFixed(2) + "×" : "n/a"}</strong></td>
+      <td class="num">${d.on_t95_mean.toFixed(0)} / ${d.off_t95_mean.toFixed(0)}</td>
+      <td class="num"><span class="badge ${d.on_hit_mean < 45 ? 'red' : 'green'}">${d.on_hit_mean.toFixed(1)}%</span> / ${d.theo_hit_pct.toFixed(1)}%</td>
+      <td class="num">${d.on_rps.toFixed(2)} / ${d.off_rps.toFixed(2)}</td>
+      <td class="num">${d.on_s50 != null ? `${d.on_s50.toFixed(2)} / ${d.off_s50.toFixed(2)}s` : "n/a"}</td>
+      <td class="num">${d.on_errors > 0 ? `<span class="badge red">${d.on_errors} OOM</span>` : '<span class="badge green">0</span>'}</td>
+    </tr>
+  `).join("");
+}
+
+document.querySelectorAll("#s2-tabs .tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#s2-tabs .tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderStage2(btn.dataset.sweep);
+  });
+});
+
+// ---------------- STAGE 3 ----------------
+const S3_NOTES = {
+  a10g_g12_m026: "<strong>A10G-Equivalent KV Budget (16,075 tokens, g=12):</strong> Unthrottled <code>stock_lpm</code> crashed with <code>cuda_oom</code> in <strong>3/3 runs</strong> (72 failed requests). Proposed <code>prefix_age</code> recovers <strong>84.6 ± 0.0%</strong> hit rate (100% of infinite-cache ceiling), cuts TTFT p50 <strong>13.0×</strong> vs. FCFS proxy (<code>4604 → 354 ms</code>), boosts throughput <strong>+37.8%</strong>, with <strong>0 OOMs</strong>.",
+  workset_g12_m024: "<strong>Severe Thrashing (12,846 KV tokens, g=12):</strong> <code>stock_lpm</code> OOM'd in <strong>2/3 runs</strong>. Proposed <code>prefix_age</code> raises hit rate from <strong>16.5% → 81.3%</strong> (+64.8 pp vs. FCFS), cuts TTFT p50 <strong>11.2×</strong> (<code>5064 → 453 ms</code>), raises throughput <strong>+30.7%</strong>, with <strong>0 OOMs</strong> (honest fairness cost: p95 rises from 5.79s to 9.60s).",
+  tool_delay_g8_m024: "<strong>Staggered Arrivals + Tool Delay (12,846 KV tokens, g=8, r=4/s, d=0.5s):</strong> <code>stock_lpm</code> OOM'd in <strong>1/3 runs</strong> (on clean runs, unthrottled concurrency reached 5.94 req/s at 65.4% hit). Under matched <code>c=5</code> admission, <code>prefix_age</code> beats FCFS proxy by <strong>+37.4 pp hit rate</strong> (39.3% → 76.7%), <strong>6.8× lower p50 TTFT</strong>, and <strong>+23.9% throughput</strong> with 0 OOMs.",
+  workset_g24_m024: "<strong>Honest Negative / Boundary Case (g=24 Unique Prefixes, Zero Cross-Session Sharing):</strong> When no sibling session shares a prefix, work-conserving admission pulls cold sessions into open slots during the <code>0.5s</code> tool delay, evicting sleeping histories. Hit rate rises only <strong>0.7% → 8.8%</strong>, throughput stays flat (<code>3.34 vs. 3.31 req/s</code>), and p95 degrades (<code>9.47s vs. 6.70s</code>).",
+};
+
+const COND_META = {
+  reuse_off: { label: "Reuse Off (FCFS)", color: "#94a3b8" },
+  reuse_on_stock_lpm: { label: "Stock LPM (Direct)", color: "#3b82f6" },
+  reuse_on_fcfs_proxy: { label: "FCFS Proxy (Matched)", color: "#d97706" },
+  reuse_on_prefix_age: { label: "Prefix-Age (Proposed)", color: "#15803d" },
+};
+
+function renderStage3(sc) {
+  const rows = DATA.stage3.comparison[sc] || [];
+  const noteEl = document.getElementById("s3-sc-note");
+  noteEl.innerHTML = S3_NOTES[sc] || "";
+  noteEl.className = sc === "workset_g24_m024" ? "callout red" : "callout green";
+
+  const ttftItems = rows.map(d => ({
+    label: COND_META[d.condition].label,
+    value: d.t50_mean,
+    marker: d.t95_mean,
+    markerColor: "#cbd5e1",
+    color: d.oom_runs > 0 ? "#dc2626" : COND_META[d.condition].color,
+    bold: d.condition === "reuse_on_prefix_age",
+    anno: `p50=${d.t50_mean.toFixed(0)}ms · p95=${d.t95_mean.toFixed(0)}ms${d.oom_runs ? ` (${d.oom_runs}/3 OOM)` : ''}`,
+  }));
+  document.getElementById("s3-ttft-chart").innerHTML = renderHBarSVG(ttftItems, {
+    width: 605, labelW: 155, rightPad: 225, barH: 20, rowGap: 36,
+  });
+
+  const hitItems = rows.map(d => ({
+    label: COND_META[d.condition].label,
+    value: d.hit_mean,
+    refLine: d.theo_hit_pct,
+    color: d.oom_runs > 0 ? "#dc2626" : COND_META[d.condition].color,
+    bold: d.condition === "reuse_on_prefix_age",
+    anno: `${d.hit_mean.toFixed(1)}% · ${d.rps_mean.toFixed(2)} req/s`,
+  }));
+  document.getElementById("s3-hit-chart").innerHTML = renderHBarSVG(hitItems, {
+    maxVal: 100, labelW: 155, rightPad: 150, barH: 20, rowGap: 36,
+  });
+
+  const tbody = document.querySelector("#s3-table tbody");
+  tbody.innerHTML = rows.map(d => `
+    <tr class="${d.condition === 'reuse_on_prefix_age' && sc !== 'workset_g24_m024' ? 'highlight' : ''}">
+      <td><strong>${esc(COND_META[d.condition].label)}</strong><br><code>${esc(d.condition)}</code></td>
+      <td class="num">${d.kv_tokens.toLocaleString()}</td>
+      <td class="num"><span class="badge ${d.hit_mean > 70 ? 'green' : d.hit_mean < 20 ? 'red' : 'amber'}">${d.hit_mean.toFixed(1)} ± ${d.hit_sd.toFixed(1)}%</span></td>
+      <td class="num"><strong>${d.t50_mean.toFixed(1)} ± ${d.t50_sd.toFixed(1)}</strong></td>
+      <td class="num">${d.t95_mean.toFixed(1)} ± ${d.t95_sd.toFixed(1)}</td>
+      <td class="num">${d.rps_mean.toFixed(2)} ± ${d.rps_sd.toFixed(2)}</td>
+      <td class="num">${d.s50_mean != null ? `${d.s50_mean.toFixed(2)} ± ${d.s50_sd.toFixed(2)}` : "n/a"}</td>
+      <td class="num">${d.qmax_mean.toFixed(2)} ± ${d.qmax_sd.toFixed(2)}</td>
+      <td class="num">${d.age_adm_mean.toFixed(1)}</td>
+      <td class="num">${d.oom_runs > 0 ? `<span class="badge red">${d.oom_runs}/3 (${d.total_errors})</span>` : '<span class="badge green">0/3 (0)</span>'}</td>
+    </tr>
+  `).join("");
+}
+
+function renderStage3Ablation() {
+  const abl = DATA.stage3.ablation;
+  // Scatter/line Pareto chart: X = max queue wait (s), Y = hit rate (%)
+  const W = 540, H = 260, padL = 56, padR = 26, padT = 22, padB = 42;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const maxX = 17.5, maxY = 100;
+  const sx = x => padL + (x / maxX) * plotW;
+  const sy = y => padT + plotH - (y / maxY) * plotH;
+
+  let svg = "";
+  for (let y = 0; y <= 100; y += 20) {
+    svg += `<line x1="${padL}" y1="${sy(y)}" x2="${W-padR}" y2="${sy(y)}" stroke="#e2e8f0"/>`;
+    svg += `<text x="${padL-8}" y="${sy(y)+4}" text-anchor="end" font-size="10.5" fill="#64748b">${y}%</text>`;
+  }
+  for (let x = 0; x <= 16; x += 4) {
+    svg += `<line x1="${sx(x)}" y1="${padT}" x2="${sx(x)}" y2="${H-padB}" stroke="#e2e8f0"/>`;
+    svg += `<text x="${sx(x)}" y="${H-padB+16}" text-anchor="middle" font-size="10.5" fill="#64748b">${x}s</text>`;
+  }
+  svg += `<text x="${padL + plotW/2}" y="${H-6}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155">Max Queue Wait (seconds — lower is fairer)</text>`;
+  svg += `<text x="16" y="${padT + plotH/2}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155" transform="rotate(-90 16 ${padT + plotH/2})">Cache Hit Rate (%)</text>`;
+
+  const pts = abl.filter(d => !d.is_baseline);
+  const poly = pts.map(d => `${sx(d.qmax_mean).toFixed(1)},${sy(d.hit_mean).toFixed(1)}`).join(" ");
+  svg += `<polyline fill="none" stroke="#15803d" stroke-width="2.5" points="${poly}"/>`;
+
+  for (const d of abl) {
+    const cx = sx(d.qmax_mean), cy = sy(d.hit_mean);
+    const fill = d.is_baseline ? "#d97706" : (d.label === "8s Cap" ? "#1d4ed8" : "#15803d");
+    const r = d.label === "8s Cap" ? 7 : 5.5;
+    svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="2"/>`;
+    const isRight = d.label === "15s Cap" || d.label === "No Cap";
+    const dx = isRight ? -8 : 8;
+    const anchor = isRight ? "end" : "start";
+    const dy = d.label === "No Cap" ? -10 : (d.label === "15s Cap" ? 16 : -8);
+    svg += `<text x="${(cx+dx).toFixed(1)}" y="${(cy+dy).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="700" fill="${fill}">${esc(d.label)} (${d.hit_mean.toFixed(1)}%)</text>`;
+  }
+  document.getElementById("s3-pareto-chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
+
+  const ttftItems = abl.map(d => ({
+    label: d.label,
+    value: d.t50_mean,
+    marker: d.t95_mean,
+    markerColor: "#cbd5e1",
+    color: d.is_baseline ? "#d97706" : (d.label === "8s Cap" ? "#1d4ed8" : "#15803d"),
+    bold: d.label === "8s Cap" || d.label === "2s Cap",
+    anno: `p50=${d.t50_mean.toFixed(0)}ms · p95=${d.t95_mean.toFixed(0)}ms`,
+  }));
+  document.getElementById("s3-age-ttft-chart").innerHTML = renderHBarSVG(ttftItems, {
+    labelW: 95, rightPad: 175, barH: 18, rowGap: 32,
+  });
+
+  const tbody = document.querySelector("#s3-abl-table tbody");
+  tbody.innerHTML = abl.map(d => `
+    <tr class="${d.label === '8s Cap' || d.label === '2s Cap' ? 'highlight' : ''}">
+      <td><strong>${esc(d.label)}</strong> ${d.label === '2s Cap' ? '<span class="badge blue">Dominates FCFS</span>' : (d.label === '8s Cap' ? '<span class="badge green">Sweet Spot</span>' : '')}</td>
+      <td class="num">${d.hit_mean.toFixed(1)} ± ${d.hit_sd.toFixed(1)}%</td>
+      <td class="num"><strong>${d.t50_mean.toFixed(1)} ± ${d.t50_sd.toFixed(1)}</strong></td>
+      <td class="num">${d.t95_mean.toFixed(1)} ± ${d.t95_sd.toFixed(1)}</td>
+      <td class="num">${d.rps_mean.toFixed(2)}</td>
+      <td class="num">${d.s50_mean.toFixed(2)}</td>
+      <td class="num">${d.qmax_mean.toFixed(2)} ± ${d.qmax_sd.toFixed(2)}</td>
+      <td class="num">${d.age_adm_mean.toFixed(1)}</td>
+    </tr>
+  `).join("");
+}
+
+document.querySelectorAll("#s3-tabs .tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#s3-tabs .tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderStage3(btn.dataset.sc);
+  });
+});
+
+// ---------------- RAW EXPLORER ----------------
+function renderRawTable() {
+  const st = document.getElementById("raw-stage").value;
+  const q = document.getElementById("raw-search").value.trim().toLowerCase();
+  const filtered = DATA.raw.filter(r => {
+    if (st !== "all" && String(r.stage) !== st) return false;
+    if (!q) return true;
+    return (
+      r.run_id.toLowerCase().includes(q) ||
+      r.group.toLowerCase().includes(q) ||
+      r.condition.toLowerCase().includes(q) ||
+      r.status.toLowerCase().includes(q)
+    );
+  });
+  document.getElementById("raw-count").textContent = `Showing ${filtered.length} / ${DATA.raw.length} rows`;
+  document.querySelector("#raw-table tbody").innerHTML = filtered.map(r => `
+    <tr>
+      <td><span class="badge blue">S${r.stage}</span></td>
+      <td><code>${esc(r.run_id)}</code></td>
+      <td>${esc(r.group)}</td>
+      <td><code>${esc(r.condition)}</code></td>
+      <td class="num">${r.kv ? r.kv.toLocaleString() : "n/a"}</td>
+      <td style="font-size:0.81rem">${esc(r.metric_main)}</td>
+      <td class="num">${r.hit_pct != null ? r.hit_pct.toFixed(1) + "%" : "n/a"}</td>
+      <td class="num">${r.errors > 0 ? `<span class="badge red">${r.errors}</span>` : "0"}</td>
+      <td><span class="badge ${r.status.startsWith('warn') ? 'red' : (r.status === 'adapted' ? 'amber' : 'green')}">${esc(r.status)}</span></td>
+    </tr>
+  `).join("");
+}
+document.getElementById("raw-stage").addEventListener("change", renderRawTable);
+document.getElementById("raw-search").addEventListener("input", renderRawTable);
+
+// Init all views
+populateStage1Table();
+renderStage1(64);
+renderStage2("cache_pressure_workset");
+renderStage3("a10g_g12_m026");
+renderStage3Ablation();
+renderRawTable();
+</script>
+</body>
+</html>

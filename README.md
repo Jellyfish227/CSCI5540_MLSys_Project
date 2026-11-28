@@ -106,3 +106,44 @@ Measured speedup at `--parallel 64` is the mean of `num_requests / latency_s` fo
 The second panel shows Fig. 5 up to 6.4×, Fig. 6 up to 3.7×, and blog Fig. 1 up to 5×. Those ratios compare whole systems (SGLang against vLLM, Guidance, LMQL, or TGI). The panel labels each of them **adapted context**. They sit apart from the measured on/off bars.
 
 A measured bar is labeled **adapted** when its model differs from `meta-llama/Llama-2-7b-chat-hf`, when its GPU differs from one A10G 24GB, or when `faithful` is false. A bar is labeled **faithful** when every row in that bar meets the rule in the experiment map.
+
+---
+
+## Local Environment, Stage 2, Stage 3, and Final HTML Report
+
+To keep all Conda environments, pip wheels, Triton caches, and model weights strictly inside the repository directory (zero writes under `~/`):
+
+```bash
+source scripts/gpu/env.sh
+export HOME="$PROJECT_ROOT/.cache/home"
+export CUDA_VISIBLE_DEVICES=1
+MODEL_DIR="$PROJECT_ROOT/models/Llama-2-7b-chat-hf/351844e75ed0bcbbe3f10671b3c808d2b83894ee"
+```
+
+### Stage 2: Controlled Agent-Workload Study (`results/raw/stage2.jsonl`)
+
+Design and findings are documented in [docs/stage2-design.md](docs/stage2-design.md) and [docs/stage2-report.md](docs/stage2-report.md).
+
+```bash
+bash scripts/gpu/run_stage2.sh --model-path "$MODEL_DIR" --suite full --repeats 1 --skip-existing
+bash scripts/gpu/run_stage2.sh --model-path "$MODEL_DIR" --suite core \
+  --sweeps tool_delay cache_pressure_workset cache_pressure_capacity --repeats 3 --skip-existing
+python3 scripts/analysis/plot_stage2.py
+```
+
+### Stage 3: Age-Capped Prefix-Aware Front-End Admission (`results/raw/stage3.jsonl`)
+
+Authorized after Stage 2 measured severe LRU prefix thrashing under constrained KV budgets. Findings and fairness/boundary analysis are in [docs/stage3-report.md](docs/stage3-report.md).
+
+```bash
+bash scripts/gpu/run_stage3.sh --model-path "$MODEL_DIR" --suite full --repeats 3 --skip-existing
+python3 scripts/analysis/plot_stage3.py
+```
+
+### Final Interactive HTML Report & Tests
+
+```bash
+python3 -m unittest tests/test_stage1.py tests/test_stage2.py tests/test_stage3.py -v
+python3 scripts/analysis/build_final_html_report.py
+# Output: report/final_report.html (self-contained, offline interactive report built from all 211 real JSONL rows)
+```
