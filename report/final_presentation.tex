@@ -1,0 +1,665 @@
+\documentclass[usenames,dvipsnames,aspectratio=1610]{beamer}
+\makeatletter
+\def\input@path{{2021-beamer-1/}}
+\makeatother
+\usepackage{sty-cuda/cuda}
+\input{setting-slides}
+\input{2021-beamer-1/setting-dynamic-reasoning}
+\usepackage{amssymb}
+
+% Compact callout and badge helpers matching CUHK theme
+\newcommand{\takeaway}[2][CUHKdark]{%
+  \vspace{0.08cm}%
+  \begin{tikzpicture}
+    \node[draw=#1!65, fill=#1!6, line width=0.8pt, rounded corners=2pt,
+          text width=\dimexpr\linewidth-12pt\relax, inner sep=4.5pt,
+          align=left, font=\scriptsize] {#2};
+  \end{tikzpicture}%
+}
+\newcommand{\badge}[2][CUHKgreen]{%
+  \tikz[baseline=(X.base)] \node[fill=#1!16, draw=#1!55, rounded corners=2pt,
+    inner xsep=3pt, inner ysep=1pt, font=\tiny\bfseries, text=#1!90!black] (X) {#2};%
+}
+
+\title[CSCI5540]{Reproducing KV Cache Reuse in LLM Serving \\and Exploring Agent-Aware Improvements}
+\date[November 28, 2026]{November 28, 2026}
+\author[]{%
+    Group 7: Ge Ziang, Xiong Xinzhuang, Ye Sing Sen, Yu Ching Hei and Zhou Zebang%
+    \pdfnewline
+    Department of Computer Science \& Engineering%
+    \pdfnewline
+    The Chinese University of Hong Kong%
+}
+\institute{Department of Computer Science and Engineering, CUHK}
+
+\begin{document}
+\DynamicReasoningStyle
+
+% ============================================================================
+% SLIDE 1: COVER (matches report/progress.tex CUHK background-1610 style)
+% ============================================================================
+{
+    \setbeamertemplate{title page}{
+      \begin{textblock*}{13.6cm}(1.8cm,2.75cm)
+        {\usebeamercolor[fg]{title}\usebeamerfont{title}\LARGE\inserttitle}
+      \end{textblock*}
+      \begin{textblock*}{11.5cm}(1.8cm,5.15cm)
+        {\usebeamercolor[fg]{author}\usebeamerfont{author}\insertauthor}
+      \end{textblock*}
+      \begin{textblock*}{11.5cm}(1.8cm,7.75cm)
+        {\usebeamercolor[fg]{date}\usebeamerfont{author}\insertdate\quad$\cdot$\quad CSCI5540 Final Project Presentation}
+      \end{textblock*}
+    }
+    \usebackgroundtemplate{
+        \tikz[overlay,remember picture] \node[opacity=1, at=(current page.center)] {
+            \includegraphics[height=\paperheight]{figs/background-1610}};
+    }
+    \begin{frame}
+        \titlepage
+    \end{frame}
+}
+
+% ============================================================================
+% SLIDE 2: MOTIVATION, RESEARCH QUESTIONS & GATED PIPELINE
+% ============================================================================
+\begin{frame}{Motivation, RQs, and Gated Pipeline}
+  \setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+  \key{LLM agents repeatedly prefill long shared prefixes---what happens under finite KV memory?}
+  \vspace{0.10cm}
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.51\textwidth}
+      \begin{itemize}
+        \setlength{\itemsep}{0.10cm}
+        \item \textbf{Problem:} Multi-turn agents resend system instructions, tool schemas, and growing history on every turn.
+        \item \textbf{RadixAttention (SGLang):} Retains shared prefix KV cache in a radix tree with \texttt{lpm} scheduling and LRU eviction.
+        \item \textbf{Scope discipline:} Pinned upstream \texttt{SGLang v0.1.5} (\texttt{501f9444})---zero custom cache manager or CUDA kernels.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      {\footnotesize
+      \textbf{\textcolor{CUHKblue}{RQ1 (Reproduce):}} Can RadixAttention's few-shot \& multi-turn gains be reproduced, and what causes gaps?\\[0.14cm]
+      \textbf{\textcolor{CUHKorange}{RQ2 (Diagnose):}} How do growing turns, tool delays, and tight KV capacity affect agent reuse?\\[0.14cm]
+      \textbf{\textcolor{CUHKgreen}{RQ3 (Improve):}} Can a lightweight front-end admission rule fix the measured bottleneck fairly?}
+    \end{column}
+  \end{columns}
+
+  \vspace{0.25cm}
+  \centering
+  \resizebox{0.99\linewidth}{!}{%
+  \begin{tikzpicture}[
+      font=\footnotesize,
+      node distance=0.45cm,
+      box/.style={draw=CUHKdark, thick, rounded corners=3pt, align=center,
+                  inner sep=4.5pt, minimum height=1.15cm, minimum width=2.65cm, fill=white},
+      done/.style={box, draw=CUHKgreen!85!black, fill=CUHKgreen!8},
+      gate/.style={draw=CUHKorange!90!black, thick, diamond, aspect=2.0, align=center,
+                   inner sep=1.2pt, font=\scriptsize\bfseries, fill=CUHKyellow!20},
+      arr/.style={-{Stealth[length=2.2mm]}, thick, CUHKdark}
+    ]
+    \node[done] (s1) {\textbf{\textcolor{CUHKblue}{Stage 1: Reproduce}}\\4 workloads $\times$ on/off\\48 A100 runs \textcolor{CUHKgreen}{\checkmark}};
+    \node[done, right=of s1] (s2) {\textbf{\textcolor{CUHKorange}{Stage 2: Agent Study}}\\7 controlled sweeps\\100 A100 runs \textcolor{CUHKgreen}{\checkmark}};
+    \node[gate, right=0.50cm of s2] (g) {Bottleneck\\Named?\\PASS \checkmark};
+    \node[done, right=1.35cm of g] (s3) {\textbf{\textcolor{CUHKgreen}{Stage 3: Admission}}\\4-way + age ablation\\63 A100 runs \textcolor{CUHKgreen}{\checkmark}};
+    \draw[arr] (s1) -- (s2);
+    \draw[arr] (s2) -- (g);
+    \draw[arr] (g) -- node[above=2pt, font=\scriptsize\bfseries, text=CUHKgreen!80!black, align=center] {LRU\\thrashing} (s3);
+  \end{tikzpicture}%
+  }
+  \vfill
+  \source{Total measured dataset: \textbf{211 independent GPU trials} (48 Stage 1 + 100 Stage 2 + 63 Stage 3). Unit tests: 24/24 passed.}
+\end{frame}
+
+% ============================================================================
+% SLIDE 3: EXPERIMENTAL RIGOR & HONEST ADAPTATION
+% ============================================================================
+\begin{frame}{Experimental Setup and Measurement Honesty}
+  \key{Every trial runs on real hardware with strict cache isolation and explicit \texttt{adapted} disclosure.}
+  \vspace{0.08cm}
+
+  {\scriptsize\setlength{\tabcolsep}{4pt}
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\textwidth}{@{}L{2.05cm}L{3.85cm}YL{1.55cm}@{}}
+    \toprule
+    \textbf{Dimension} & \textbf{Paper Target (NeurIPS '24)} & \textbf{Our Measured Setup (All 211 Runs)} & \textbf{Status}\\
+    \midrule
+    Serving Engine & SGLang v0.1.5 (\texttt{lpm} / \texttt{no-cache}) & Pinned \texttt{sgl-project/sglang} at \texttt{501f9444} (\texttt{0.1.5}) & \badge[CUHKgreen]{Exact Pin}\\
+    Model \& Dtype & Meta \texttt{Llama-2-7b-chat} FP16 & Local NousResearch \texttt{Llama-2-7b-chat} FP16 (Meta repo 401 gated; identical weights \& tokenizer) & \badge[CUHKyellow]{Adapted}\\
+    GPU \& KV Pool & 1$\times$ NVIDIA A10G (24\,GB, $\sim$16K KV) & 1$\times$ A100 80\,GB (TP=1); Stage 2/3 emulate A10G KV via \texttt{mem-frac 0.26} (16.1K) \& \texttt{0.24} (12.8K) & \badge[CUHKyellow]{Adapted}\\
+    Trial Isolation & Clean radix tree per run & Separate warmup process + fresh server per trial; \texttt{--stream-interval 1} for exact streaming TTFT & \badge[CUHKblue]{Verified}\\
+    \bottomrule
+  \end{tabularx}}
+
+  \vspace{0.10cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \takeaway[CUHKblue]{\textbf{Exact Prefix Verification:} Every Stage 2/3 prompt is tokenized with the real Llama-2 tokenizer to guarantee identical shared token-ID prefixes (\texttt{prefix\_match\_verified=True}).}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \takeaway[CUHKorange]{\textbf{Zero Hidden Latency:} Stage 2/3 TTFT is timed from request eligibility ($t_{\text{eligible}}$), strictly \textbf{including} client/proxy queue wait before server dispatch.}
+    \end{column}
+  \end{columns}
+  \vfill
+  \source{Stack: Python 3.10.22, PyTorch 2.1.2+cu121, vLLM 0.2.7 (tokenizer), Transformers 4.37.2, Triton 2.1.0; repo-local isolation.}
+\end{frame}
+
+% ============================================================================
+% SLIDE 4: STAGE 1 (RQ1) REPRODUCTION
+% ============================================================================
+\begin{frame}{Stage 1 (RQ1): RadixAttention Reproduction}
+  \setbeamerfont{itemize/enumerate body}{size=\scriptsize}
+  \key{Prefill-heavy tasks gain 4.6$\times$--21.9$\times$; decode-heavy long chat stays near 1$\times$ despite 74\% hits.}
+  \vspace{0.08cm}
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \centering
+      {\scriptsize\bfseries Throughput Speedup at \texttt{p=64} (Reuse On / Off)}\\[0.08cm]
+      \begin{tikzpicture}[x=0.175cm, y=0.76cm]
+        \foreach \v in {0,5,10,15,20,25} {
+          \draw[dashed, gray!35] (\v, 0.35) -- (\v, 4.55);
+          \node[below, font=\tiny, text=black!75] at (\v, 0.35) {\v$\times$};
+        }
+        \draw[thick, black!75] (0, 0.35) -- (0, 4.55);
+        \draw[thick, black!75] (0, 0.35) -- (26.0, 0.35);
+
+        \foreach \y/\val/\lbl in {
+          4/21.94/HellaSwag,
+          3/4.59/MMLU,
+          2/1.83/MT-Short,
+          1/1.16/MT-Long%
+        } {
+          \node[left, font=\scriptsize\bfseries] at (-0.25, \y) {\lbl};
+          \fill[CUHKorange!82, draw=CUHKorange!90!black, rounded corners=1pt]
+            (0, \y-0.27) rectangle (\val, \y+0.27);
+          \node[right, font=\scriptsize\bfseries, text=CUHKdark, fill=white, inner sep=1pt] at (\val+0.25, \y) {\val$\times$};
+        }
+
+        \draw[dashed, CUHKdark, line width=0.9pt] (6.4, 0.35) -- (6.4, 4.62);
+        \node[above, font=\tiny\bfseries, text=CUHKdark]
+          at (11.5, 4.56) {Paper Fig.\,5 context (6.4$\times$ cross-sys)};
+      \end{tikzpicture}
+
+      \vspace{0.10cm}
+      \badge[CUHKyellow]{All measured bars: adapted}\\[0.08cm]
+      \badge[CUHKgreen]{Hit rates: 60.4--98.1\% (Paper Fig.\,13: 50--99\%)}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      {\scriptsize\setlength{\tabcolsep}{3.5pt}
+      \renewcommand{\arraystretch}{1.15}
+      \begin{tabularx}{\linewidth}{@{}L{1.95cm}rrrr@{}}
+        \toprule
+        \textbf{Workload} & \textbf{p=64} & \textbf{p=1} & \textbf{Hit\%} & \textbf{Acc}\\
+        \midrule
+        5-Shot MMLU & \textbf{4.59$\times$} & 1.54$\times$ & 85.0 & .438/.439\\
+        20-Shot Hella. & \textbf{21.94$\times$} & 4.15$\times$ & 98.0 & .730/.735\\
+        MT-Short (4t) & \textbf{1.83$\times$} & 1.32$\times$ & 60.4 & n/a\\
+        MT-Long (4t) & \textbf{1.16$\times$} & 1.02$\times$ & 74.4 & n/a\\
+        \bottomrule
+      \end{tabularx}}
+      \vspace{0.10cm}
+      \begin{itemize}
+        \setlength{\itemsep}{0.07cm}
+        \item \textbf{HellaSwag (21.94$\times$):} \texttt{sgl.select} with \texttt{reuse\_off} recomputes 984K prompt tokens vs.\ only 2.0\% new tokens under \texttt{reuse\_on}.
+        \item \textbf{Amdahl limit (MT-Long):} $\sim$30K decode tokens dominate runtime despite 74.4\% prefix reuse.
+        \item \textbf{Gap $\to$ Stage 2:} Default A100 holds 119K KV tokens (\textbf{zero eviction})---capacity pressure is untested.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \source{Source: \texttt{results/raw/stage1.jsonl} (48 measured runs, $n=3$ repeats/cell, exact token conservation, all 24 \texttt{reuse\_off} hits = 0.00\%).}
+\end{frame}
+
+% ============================================================================
+% SLIDE 5: STAGE 2 (RQ2) HARNESS & TWO SECONDARY FINDINGS
+% ============================================================================
+\begin{frame}{Stage 2 (RQ2): Agent Replay \& Findings}
+  \setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+  \setbeamerfont{block title}{size=\small}
+  \setbeamerfont{block title alerted}{size=\small}
+  \key{Multi-turn agent execution exposes two engine behaviors hidden by Stage 1 static benchmarks.}
+  \vspace{0.10cm}
+
+  \centering
+  \resizebox{0.96\linewidth}{!}{%
+  \begin{tikzpicture}[
+      font=\scriptsize,
+      turnbox/.style={draw=CUHKblue!80!black, fill=CUHKblue!8, rounded corners=2pt, inner sep=4pt, align=center},
+      toolbox/.style={draw=CUHKorange!85!black, fill=CUHKorange!10, rounded corners=2pt, inner sep=4pt, align=center},
+      arr/.style={-{Stealth[length=2mm]}, thick, CUHKdark}
+    ]
+    \node[turnbox] (t1) {\textbf{Turn 1} (System + Tools + Task)\\Prefill + Decode};
+    \node[toolbox, right=0.5cm of t1] (d1) {\textbf{Tool Delay $d$}\\(0--5\,s idle pause)};
+    \node[turnbox, right=0.5cm of d1] (t2) {\textbf{Turn 2} (Exact Prefix + Obs$_1$)\\Reuse if NOT evicted};
+    \node[toolbox, right=0.5cm of t2] (d2) {\textbf{Tool Delay $d$}\\+ Competing $g$ groups};
+    \node[turnbox, right=0.5cm of d2] (t3) {\textbf{Turn 3--$T$}\\Growing history};
+    \draw[arr] (t1) -- (d1);
+    \draw[arr] (d1) -- (t2);
+    \draw[arr] (t2) -- (d2);
+    \draw[arr] (d2) -- (t3);
+  \end{tikzpicture}%
+  }
+
+  \vspace{0.16cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \begin{varblock}{1. Cold-Burst Insert-on-Finish Stampede}
+        \begin{itemize}
+          \setlength{\itemsep}{0.08cm}
+          \item SGLang v0.1.5 calls \texttt{RadixCache.insert()} \textbf{only at request finish} (\texttt{model\_rpc.py:426}).
+          \item Simultaneous 1-turn burst (\texttt{c=16}, 1K--3K prefix): co-batched before insertion $\to$ \textbf{0.0\%--12.3\% hit} (vs.\ 88.6--92.0\% theoretical).
+          \item Extending to 4--8 turns recovers \textbf{72.9\%--85.6\% hit} and \textbf{6.83$\times$--7.00$\times$} lower TTFT p50.
+        \end{itemize}
+      \end{varblock}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \begin{alertblock}{2. Unbounded Concurrency Pinning OOM}
+        \begin{itemize}
+          \setlength{\itemsep}{0.08cm}
+          \item Sweeping concurrency \texttt{c=1$\to$32} under A10G-like \textbf{16.1K KV} (\texttt{m=0.26}, \texttt{g=8}):
+          \item \texttt{c=1$\to$16}: TTFT speedup scales \textbf{1.20$\times\to$3.98$\times$} at $\sim$82\% hit rate with 0 errors.
+          \item \textbf{\texttt{c=32} crashes} (\texttt{Decode out of memory}, \textbf{32 failed reqs}): pins \texttt{16,042/16,075} KV slots (\texttt{token usage=1.00}, zero evictable leaves).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+  \vfill
+  \source{Source: \texttt{results/raw/stage2.jsonl} (\texttt{prefix\_length}, \texttt{trajectory\_turns}, \texttt{concurrency}; 0 output failures).}
+\end{frame}
+
+% ============================================================================
+% SLIDE 6: STAGE 2 MAIN BOTTLENECK — LRU PREFIX THRASHING CLIFF
+% ============================================================================
+\begin{frame}{Stage 2 Main Bottleneck: LRU Thrashing}
+  \key{When competing agent prefixes outgrow KV capacity, FCFS interleaving collapses reuse from 91\% to 0.7\%.}
+  \vspace{0.06cm}
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      {\scriptsize\bfseries (a) Working-Set Cliff (12.8K KV, $n=3$)}\\[0.05cm]
+      \begin{tikzpicture}[x=1.20cm, y=0.029cm]
+        \foreach \y in {0,25,50,75,100} {
+          \draw[dashed, gray!35] (0.4, \y) -- (4.6, \y);
+          \node[left, font=\tiny, text=black!75] at (0.38, \y) {\y\%};
+        }
+        \draw[thick, black!75] (0.4, 0) -- (0.4, 108);
+        \draw[thick, black!75] (0.4, 0) -- (4.6, 0);
+
+        % Tall bars with crisp white inside labels
+        \foreach \i/\val/\lbl in {1/91.0/g=1, 2/88.0/g=4} {
+          \fill[CUHKred!80, draw=CUHKred, rounded corners=1pt]
+            (\i-0.28, 0) rectangle (\i+0.28, \val);
+          \node[below, font=\scriptsize\bfseries] at (\i, -2) {\lbl};
+          \node[below, font=\tiny\bfseries, text=white] at (\i, \val-3) {\val\%};
+        }
+        % Short bars with labels above
+        \foreach \i/\val/\lbl in {3/20.4/g=12, 4/0.7/g=24} {
+          \fill[CUHKred!80, draw=CUHKred, rounded corners=1pt]
+            (\i-0.28, 0) rectangle (\i+0.28, \val);
+          \node[below, font=\scriptsize\bfseries] at (\i, -2) {\lbl};
+          \node[above, font=\tiny\bfseries, text=CUHKred!90!black] at (\i, \val+1.5) {\val\%};
+        }
+
+        % Theoretical bound dashed line
+        \draw[dashed, thick, CUHKdark]
+          (1, 94.0) -- (2, 91.3) -- (3, 84.0) -- (4, 73.1);
+        \foreach \i/\t in {1/94.0, 2/91.3, 3/84.0, 4/73.1} {
+          \fill[CUHKdark] (\i, \t) circle (1.6pt);
+        }
+        \node[above, font=\tiny\bfseries, text=CUHKdark] at (3.35, 86.5) {Theo.\ bound (73--94\%)};
+        \fill[CUHKred!80] (2.5, 105) rectangle (2.78, 112);
+        \node[right, font=\tiny] at (2.82, 108.5) {Achieved Hit};
+      \end{tikzpicture}\\[0.02cm]
+      {\scriptsize Speedup: \textbf{2.02$\times\!\to\!$1.86$\times\!\to\!$1.13$\times\!\to\!$\textcolor{CUHKred}{0.99$\times$}}}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      {\scriptsize\bfseries (b) KV Capacity Cliff (Fixed $g=12$, $n=3$)}\\[0.05cm]
+      \begin{tikzpicture}[x=1.20cm, y=0.029cm]
+        \foreach \y in {0,25,50,75,100} {
+          \draw[dashed, gray!35] (0.4, \y) -- (4.6, \y);
+          \node[left, font=\tiny, text=black!75] at (0.38, \y) {\y\%};
+        }
+        \draw[thick, black!75] (0.4, 0) -- (0.4, 108);
+        \draw[thick, black!75] (0.4, 0) -- (4.6, 0);
+
+        \foreach \i/\val/\lbl in {1/18.9/12.8K, 2/35.0/16.1K, 3/84.6/30.6K, 4/84.6/111.3K} {
+          \fill[CUHKblue!80, draw=CUHKblue!90!black, rounded corners=1pt]
+            (\i-0.28, 0) rectangle (\i+0.28, \val);
+          \node[below, font=\scriptsize\bfseries] at (\i, -2) {\lbl};
+          \node[above, font=\tiny\bfseries, text=CUHKblue!90!black] at (\i, \val+2.0) {\val\%};
+        }
+
+        \draw[dashed, thick, CUHKdark] (0.45, 84.0) -- (4.55, 84.0);
+        \node[above, font=\tiny\bfseries, text=CUHKdark] at (1.55, 86.5) {Theo.\ ceiling (84.0\%)};
+        \node[font=\tiny\bfseries, text=CUHKorange!90!black] at (2, 54) {(A10G eq.)};
+      \end{tikzpicture}\\[0.02cm]
+      {\scriptsize Speedup: \textbf{1.16$\times\!\to\!$1.22$\times$ (A10G)$\!\to\!$\textcolor{CUHKgreen}{2.30$\times\!\to\!$2.34$\times$}}}
+    \end{column}
+  \end{columns}
+
+  \vspace{0.06cm}
+  \takeaway[CUHKgreen]{\textbf{Stage 2 $\to$ Stage 3 Gate PASSED (Named Bottleneck):} Expanding KV capacity from 12.8K $\to$ 30.6K at fixed $g=12$ restores hit rate \textbf{18.9\% $\to$ 84.6\%}, proving \textbf{capacity-induced LRU eviction under FCFS interleaving} is the primary bottleneck.}
+  \vfill
+  \source{Source: \texttt{results/raw/stage2.jsonl} (\texttt{cache\_pressure\_workset} \& \texttt{cache\_pressure\_capacity}, 48 rows, $n=3$ repeats/point).}
+\end{frame}
+
+% ============================================================================
+% SLIDE 7: STAGE 3 (RQ3) ADMISSION ARCHITECTURE
+% ============================================================================
+\begin{frame}{Stage 3 (RQ3): Prefix-Age Admission}
+  \setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+  \key{Shape arrival order outside the engine: concentrate hot prefixes in KV cache while bounding worst-case wait.}
+  \vspace{0.14cm}
+
+  \centering
+  \resizebox{0.97\linewidth}{!}{%
+  \begin{tikzpicture}[
+      font=\footnotesize,
+      qbox/.style={draw=CUHKblue!80!black, fill=CUHKblue!7, rounded corners=3pt, inner sep=5pt, align=center, minimum height=1.65cm},
+      pbox/.style={draw=CUHKgreen!85!black, thick, fill=CUHKgreen!8, rounded corners=3pt, inner sep=6pt, align=left, minimum height=1.88cm},
+      sbox/.style={draw=CUHKdark, thick, fill=CUHKdark!7, rounded corners=3pt, inner sep=5pt, align=center, minimum height=1.65cm},
+      arr/.style={-{Stealth[length=2.4mm]}, thick, CUHKdark}
+    ]
+    \node[qbox] (q) {\textbf{Ready Agent Turns}\\Arrivals + post-tool\\turns from $t_{\text{eligible}}$};
+    \node[pbox, right=0.8cm of q] (p) {%
+      \textbf{\textcolor{CUHKgreen!85!black}{Front-End Admission Proxy (Our Policy)}}\\[2pt]
+      {\scriptsize\textbf{1. Concurrency Cap ($c=5$):} Bounds in-flight pinned KV $\to$ 0 OOM.}\\
+      {\scriptsize\textbf{2. Age-Cap Guard:} If $\text{wait} \ge \text{age\_cap\_s}$, promote oldest first.}\\
+      {\scriptsize\textbf{3. Warm-Prefix Affinity:} Otherwise pick prefix in bounded \texttt{recent\_window}.}};
+    \node[sbox, right=0.8cm of p] (s) {\textbf{Unmodified SGLang}\\Pinned v0.1.5 (\texttt{lpm})\\RadixCache + LRU};
+    \draw[arr] (q) -- (p);
+    \draw[arr] (p) -- node[above, font=\scriptsize] {Admit} (s);
+  \end{tikzpicture}%
+  }
+
+  \vspace{0.20cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{CUHKdark}{Why Front-End Admission Works}}
+      \begin{itemize}
+        \setlength{\itemsep}{0.10cm}
+        \item \textbf{Zero engine risk:} Treats SGLang v0.1.5 as an unmodified serving backend (deployable at gateway/router layer).
+        \item \textbf{Matches KV working set:} Keeps only a few active prefix groups hot in the radix tree until sibling turns finish, avoiding LRU thrashing.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{CUHKdark}{Rigorous 4-Way Evaluation Protocol ($n=3$)}}
+      \begin{itemize}
+        \setlength{\itemsep}{0.10cm}
+        \item \texttt{reuse\_off} (FCFS, $c=5$) vs.\ \texttt{stock\_lpm} (direct) vs.\ \texttt{fcfs\_proxy} ($c=5$) vs.\ \textbf{\texttt{prefix\_age}} ($c=5$, default \texttt{cap=8s}).
+        \item \textbf{Honest accounting:} Every TTFT includes full proxy waiting from $t_{\text{eligible}}$; all OOM crashes counted explicitly.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \source{Implementation: \texttt{scripts/stage3/admission.py} (\texttt{PrefixAgeAdmissionPolicy}); unit-tested in \texttt{tests/test\_stage3.py}.}
+\end{frame}
+
+% ============================================================================
+% SLIDE 8: STAGE 3 FOUR-WAY RESULTS
+% ============================================================================
+\begin{frame}{Stage 3 Results: Locality \& OOM Relief}
+  \key{On A10G-budget KV, \texttt{prefix\_age} recovers 84.6\% hit rate (13.0$\times$ lower p50 TTFT) with 0 OOMs.}
+  \vspace{0.04cm}
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.47\textwidth}
+      \centering
+      {\scriptsize\bfseries Hit Rate (\%) --- 3 Bottleneck Scenarios}\\[0.06cm]
+      \begin{tikzpicture}[x=1.58cm, y=0.031cm]
+        % Clean non-overlapping top legend
+        \fill[CUHKred!72] (0.45, 110) rectangle (0.62, 118);
+        \node[right, font=\tiny] at (0.64, 114) {LPM (OOM)};
+        \fill[CUHKorange!82] (1.58, 110) rectangle (1.75, 118);
+        \node[right, font=\tiny] at (1.77, 114) {FCFS};
+        \fill[CUHKgreen!85] (2.42, 110) rectangle (2.59, 118);
+        \node[right, font=\tiny\bfseries] at (2.61, 114) {Prefix-Age (8s)};
+
+        \foreach \y in {0,25,50,75,100} {
+          \draw[dashed, gray!35] (0.45, \y) -- (3.60, \y);
+          \node[left, font=\tiny, text=black!75] at (0.42, \y) {\y\%};
+        }
+        \draw[thick, black!75] (0.45, 0) -- (0.45, 103);
+        \draw[thick, black!75] (0.45, 0) -- (3.60, 0);
+
+        \foreach \i/\lpm/\oom/\fcfs/\pa/\xlbl in {
+          1/45.6/{3/3}/33.2/84.6/A10G g12,
+          2/64.5/{2/3}/16.5/81.3/Tight g12,
+          3/62.1/{1/3}/39.3/76.7/Delay g8%
+        } {
+          \fill[CUHKred!72, draw=CUHKred, rounded corners=0.8pt]
+            (\i-0.36, 0) rectangle (\i-0.14, \lpm);
+          \node[above, font=\tiny\bfseries, text=CUHKred] at (\i-0.25, \lpm+1) {\oom};
+          \fill[CUHKorange!82, draw=CUHKorange!90!black, rounded corners=0.8pt]
+            (\i-0.11, 0) rectangle (\i+0.11, \fcfs);
+          \node[above, font=\tiny, text=CUHKorange!90!black] at (\i, \fcfs+1) {\fcfs};
+          \fill[CUHKgreen!85, draw=CUHKgreen!90!black, rounded corners=0.8pt]
+            (\i+0.14, 0) rectangle (\i+0.36, \pa);
+          \node[above, font=\tiny\bfseries, text=CUHKgreen!80!black] at (\i+0.25, \pa+1.5) {\pa\%};
+          \node[below, font=\scriptsize\bfseries] at (\i, -2) {\xlbl};
+        }
+      \end{tikzpicture}\\[0.02cm]
+      {\tiny\color{CUHKred} Red bar labels show OOM crash rate (crashes / 3 repeats).}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      {\scriptsize\setlength{\tabcolsep}{3.0pt}
+      \renewcommand{\arraystretch}{1.04}
+      \begin{tabularx}{\linewidth}{@{}L{1.75cm}rrrrr@{}}
+        \toprule
+        \textbf{Policy} & \textbf{Hit\%} & \textbf{p50} & \textbf{p95} & \textbf{RPS} & \textbf{OOM}\\
+        \midrule
+        \multicolumn{6}{@{}l}{\textbf{A10G Budget (16.1K KV, $g=12$, theo 84.0\%)}}\\
+        \;\;Stock LPM & 45.6 & 1081 & 1667 & 0.14 & \textcolor{CUHKred}{\textbf{3/3}}\\
+        \;\;FCFS Proxy & 33.2 & 4604 & 5698 & 3.84 & 0/3\\
+        \rowcolor{CUHKgreen!12}
+        \;\;\textbf{Prefix-Age} & \textbf{84.6} & \textbf{354} & 8829 & \textbf{5.29} & \textbf{0/3}\\
+        \midrule
+        \multicolumn{6}{@{}l}{\textbf{Tight Thrashing (12.8K KV, $g=12$, theo 84.0\%)}}\\
+        \;\;Stock LPM & 64.5 & 685 & 5050 & 2.08 & \textcolor{CUHKred}{\textbf{2/3}}\\
+        \;\;FCFS Proxy & 16.5 & 5064 & 5793 & 3.62 & 0/3\\
+        \rowcolor{CUHKgreen!12}
+        \;\;\textbf{Prefix-Age} & \textbf{81.3} & \textbf{453} & 9598 & \textbf{4.73} & \textbf{0/3}\\
+        \midrule
+        \multicolumn{6}{@{}l}{\textbf{Staggered + Delay (12.8K KV, $g=8$, $r=4$/s)}}\\
+        \;\;Stock LPM & 62.1 & 409 & 3188 & 4.10 & \textcolor{CUHKred}{\textbf{1/3}}\\
+        \;\;FCFS Proxy & 39.3 & 3687 & 4877 & 3.80 & 0/3\\
+        \rowcolor{CUHKgreen!12}
+        \;\;\textbf{Prefix-Age} & \textbf{76.7} & \textbf{542} & 8574 & \textbf{4.71} & \textbf{0/3}\\
+        \bottomrule
+      \end{tabularx}}
+    \end{column}
+  \end{columns}
+
+  \vspace{0.02cm}
+  \takeaway[CUHKorange]{\textbf{Gains vs.\ Trade-off:} Over FCFS, \texttt{prefix\_age} cuts p50 \textbf{6.8$\times$--13.0$\times$}, raises RPS \textbf{+24\%--38\%}, and eliminates all \texttt{lpm} OOMs (0/9 vs.\ 6/9). \textbf{Honest cost:} deferred batches raise p95 TTFT (5.7\,s $\to$ 8.8\,s).}
+  \vfill
+  \source{Source: \texttt{results/raw/stage3.jsonl} ($n=3$/cell; p50/p95 in ms incl.\ proxy wait; \texttt{reuse\_off}: 0\% hit, 3.25--3.39 req/s).}
+\end{frame}
+
+% ============================================================================
+% SLIDE 9: STAGE 3 AGE-CAP FAIRNESS ABLATION
+% ============================================================================
+\begin{frame}{Stage 3 Ablation: Age-Cap Pareto Frontier}
+  \setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+  \key{\texttt{age\_cap\_s} tunes locality vs.\ tail wait: \texttt{2\,s} strictly dominates FCFS; \texttt{8\,s} is the throughput sweet spot.}
+  \vspace{0.08cm}
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      {\scriptsize\bfseries Hit Rate vs.\ Max Queue Wait (\texttt{workset\_g12\_m024})}\\[0.08cm]
+      \begin{tikzpicture}[x=0.37cm, y=0.041cm]
+        \foreach \x in {4,7,10,13,16} {
+          \draw[dashed, gray!35] (\x, 0) -- (\x, 100);
+          \node[below, font=\tiny, text=black!75] at (\x, -2) {\x s};
+        }
+        \foreach \y in {0,20,40,60,80,100} {
+          \draw[dashed, gray!35] (3.6, \y) -- (17.2, \y);
+          \node[left, font=\tiny, text=black!75] at (3.55, \y) {\y\%};
+        }
+        \draw[thick, black!75] (3.6, 0) -- (17.2, 0);
+        \draw[thick, black!75] (3.6, 0) -- (3.6, 102);
+        \node[below, font=\scriptsize] at (10.4, -12) {Max Queue Wait $q_{\max}$ (s) --- lower is fairer};
+        \node[rotate=90, font=\scriptsize] at (1.5, 50) {Cache Hit Rate (\%)};
+
+        \draw[line width=1.4pt, CUHKgreen!85!black]
+          (5.08, 32.8) -- (7.82, 62.4) -- (10.43, 80.7) -- (15.73, 81.8) -- (15.38, 82.7);
+        \foreach \x/\y in {5.08/32.8, 7.82/62.4, 15.73/81.8, 15.38/82.7} {
+          \fill[CUHKgreen!85!black] (\x, \y) circle (2.2pt);
+        }
+        \fill[CUHKblue] (10.43, 80.7) circle (3.2pt);
+        \draw[CUHKblue, thick] (10.43, 80.7) circle (5pt);
+
+        \fill[CUHKorange] (5.70-0.28, 16.5-2.6) rectangle (5.70+0.28, 16.5+2.6);
+        \draw[-{Stealth[length=1.8mm]}, CUHKblue, thick, densely dotted]
+          (5.70, 19.5) -- (5.16, 30.0);
+
+        \node[right, font=\tiny\bfseries, text=CUHKorange!90!black] at (6.15, 16.5) {FCFS Proxy (16.5\%)};
+        \node[right, font=\tiny\bfseries, text=CUHKblue] at (5.45, 34.5) {2s Cap (32.8\%, dominates FCFS)};
+        \node[right, font=\tiny\bfseries, text=CUHKgreen!85!black] at (8.2, 61.5) {5s Cap (62.4\%)};
+        \node[above left, font=\tiny\bfseries, text=CUHKblue] at (10.35, 84.5) {8s Sweet Spot (80.7\%)};
+        \node[above left, font=\tiny\bfseries, text=CUHKgreen!85!black] at (15.25, 85.5) {No Cap (82.7\%)};
+        \node[below left, font=\tiny\bfseries, text=CUHKgreen!85!black] at (15.6, 77.5) {15s Cap (81.8\%)};
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      {\scriptsize\setlength{\tabcolsep}{3.5pt}
+      \renewcommand{\arraystretch}{1.20}
+      \begin{tabularx}{\linewidth}{@{}L{1.65cm}rrrrr@{}}
+        \toprule
+        \textbf{Policy} & \textbf{Hit\%} & \textbf{p50} & \textbf{p95} & \textbf{RPS} & \textbf{$q_{\max}$}\\
+        \midrule
+        FCFS Proxy & 16.5 & 5064 & 5793 & 3.62 & 5.70s\\
+        \rowcolor{CUHKblue!10}
+        \textbf{2.0s Cap} & \textbf{32.8} & \textbf{4453} & \textbf{5403} & \textbf{3.96} & \textbf{5.08s}\\
+        5.0s Cap & 62.4 & 1857 & 7358 & 4.33 & 7.82s\\
+        \rowcolor{CUHKgreen!12}
+        \textbf{8.0s Cap} & \textbf{80.7} & \textbf{463} & 9685 & \textbf{4.69} & \textbf{10.43s}\\
+        15.0s Cap & 81.8 & 646 & 10410 & 4.58 & 15.73s\\
+        No Cap & 82.7 & 542 & 9640 & 4.73 & 15.38s\\
+        \bottomrule
+      \end{tabularx}}
+      \vspace{0.14cm}
+      \begin{itemize}
+        \setlength{\itemsep}{0.10cm}
+        \item \textbf{\textcolor{CUHKblue}{Strict Pareto Win at \texttt{2.0s}}:} Beats FCFS on \emph{every} metric---including \textbf{lower p95} (5403 vs.\ 5793\,ms) and \textbf{lower $q_{\max}$} (5.08 vs.\ 5.70\,s).
+        \item \textbf{\textcolor{CUHKgreen}{Sweet Spot at \texttt{8.0s}}:} Retains \textbf{97.6\%} of uncapped hit rate while cutting max wait \textbf{32\%} (10.43 vs.\ 15.38\,s).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \source{Source: \texttt{results/raw/stage3.jsonl} (\texttt{age\_ablation} on \texttt{workset\_g12\_m024}, 12.8K KV, $n=3$ repeats/point).}
+\end{frame}
+
+% ============================================================================
+% SLIDE 10: HONEST BOUNDARY / NEGATIVE FINDING (g=24 UNIQUE PREFIXES)
+% ============================================================================
+\begin{frame}{Honest Boundary: Unique Prefixes ($g=24$)}
+  \setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+  \key{Front-end reordering requires cross-session prefix sharing; unique prefixes with tool pauses defeat it.}
+  \vspace{0.10cm}
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{CUHKred}{Boundary Test: \texttt{workset\_g24\_m024}}}\\
+      {\scriptsize (24 sessions, 24 \emph{unique} prefixes, 12.8K KV, $d=0.5$\,s, $n=3$)}
+      \vspace{0.10cm}
+
+      {\scriptsize\setlength{\tabcolsep}{3.5pt}
+      \renewcommand{\arraystretch}{1.24}
+      \begin{tabularx}{\linewidth}{@{}L{1.75cm}rrrrr@{}}
+        \toprule
+        \textbf{Condition} & \textbf{Hit\%} & \textbf{p50} & \textbf{p95} & \textbf{RPS} & \textbf{OOM}\\
+        \midrule
+        Reuse Off & 0.0 & 5580 & 6237 & 3.37 & 0/3\\
+        Stock LPM & 20.3 & 3121 & 8584 & 1.89 & \textcolor{CUHKred}{\textbf{2/3}}\\
+        FCFS Proxy & 0.7 & 5612 & \textbf{6702} & 3.31 & 0/3\\
+        \rowcolor{CUHKred!10}
+        Prefix-Age & 8.8 & 3616 & \textcolor{CUHKred}{\textbf{9474}} & 3.34 & 0/3\\
+        \bottomrule
+      \end{tabularx}}
+
+      \vspace{0.08cm}
+      \takeaway[CUHKred]{\textbf{Negative Result:} Hit rate improves only \textbf{0.7\% $\to$ 8.8\%} (vs.\ 73.1\% theoretical), throughput stays flat (\textbf{3.34 vs.\ 3.31 req/s}), and p95 degrades by \textbf{+41\%} (6.70 $\to$ 9.47\,s).}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \textbf{\textcolor{CUHKdark}{Why Does It Break at $g=24$?}}
+      \begin{itemize}
+        \setlength{\itemsep}{0.10cm}
+        \item \textbf{Shared regime ($g=12$, 2 sessions/group):} When Session A pauses for a 0.5\,s tool call, sibling Session B runs immediately and \textbf{refreshes the shared radix node} at zero new KV cost.
+        \item \textbf{Unique regime ($g=24$, 1 session/group):} No sibling exists. A \emph{work-conserving} proxy pulls cold sessions into the freed slot during A's 0.5\,s tool pause---evicting A's sleeping KV anyway.
+      \end{itemize}
+      \vspace{0.06cm}
+      \takeaway[CUHKblue]{\textbf{Architectural Implication:} Front-end reordering wins whenever multiple agent sessions share prompts/tool schemas. Unique-prefix tool pauses need \textbf{non-work-conserving slot reservation} or \textbf{KV offloading/TTL} (e.g., LMCache).}
+    \end{column}
+  \end{columns}
+  \vfill
+  \source{Source: \texttt{results/raw/stage3.jsonl} (\texttt{workset\_g24\_m024}, 12 measured runs; theoretical infinite-cache ceiling = 73.1\%).}
+\end{frame}
+
+% ============================================================================
+% SLIDE 11: SUMMARY, TAKEAWAYS & REPRODUCIBILITY
+% ============================================================================
+\begin{frame}{Summary: RQs Answered \& Key Takeaways}
+  \setbeamerfont{itemize/enumerate body}{size=\scriptsize}
+  \setbeamerfont{block title}{size=\small}
+  \setbeamerfont{block title example}{size=\small}
+  \key{211 real GPU measurements connect RadixAttention reproduction, agent diagnosis, and a targeted fix.}
+  \vspace{0.10cm}
+
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.315\textwidth}
+      \begin{varblock}{RQ1: Reproduction \checkmark}
+        \begin{itemize}
+          \setlength{\itemsep}{0.07cm}
+          \item 48 adapted A100 runs on pinned \texttt{SGLang v0.1.5}.
+          \item Hit rates \textbf{60.4\%--98.1\%} match Fig.\,13 (50--99\%).
+          \item Prefill-bound gain \textbf{4.6$\times$--21.9$\times$}; decode-bound MT-Long \textbf{1.16$\times$}.
+        \end{itemize}
+      \end{varblock}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{qblock}{RQ2: Agent Bottleneck \checkmark}
+        \begin{itemize}
+          \setlength{\itemsep}{0.07cm}
+          \item 100 runs across 7 sweeps with verified token prefixes.
+          \item \textbf{Main cliff:} Tight-KV LRU thrashing drops reuse \textbf{91.0\% $\to$ 0.7\%}.
+          \item Found cold-burst stampede \& \texttt{c=32} pinning OOM.
+        \end{itemize}
+      \end{qblock}
+    \end{column}
+    \begin{column}{0.315\textwidth}
+      \begin{exampleblock}{RQ3: Admission Fix \checkmark}
+        \begin{itemize}
+          \setlength{\itemsep}{0.07cm}
+          \item Zero engine edits; 63 runs.
+          \item \textbf{0 OOMs} (vs.\ 8/12 in \texttt{lpm}); A10G hit \textbf{84.6\%}, p50 \textbf{13$\times$} faster, RPS \textbf{+37.8\%}.
+          \item Tunable fairness (\texttt{2s} dominates FCFS); \texttt{g=24} limit.
+        \end{itemize}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+
+  \vspace{0.16cm}
+  \takeaway[CUHKdark]{%
+    \textbf{Broader MLSys Lessons \& Open Artifacts:}
+    (1) SGLang's \texttt{token usage} logs \emph{active pinned} KV only, not evictable radix occupancy---diagnose eviction via $\text{hit}_{\text{theo}} - \text{hit}_{\text{obs}}$.
+    (2) Gateway-level concurrency capping + prefix-age admission is a zero-invasive protection for multi-tenant agent serving.
+    (3) Full artifacts: \texttt{results/raw/stage\{1,2,3\}.jsonl} (211 rows), 24/24 passing unit tests, and offline interactive report \texttt{report/final\_report.html}.%
+  }
+  \vfill
+  \source{CSCI5540 Fall 2026 $\cdot$ Group 7 $\cdot$ Pinned \texttt{sgl-project/sglang@501f9444} $\cdot$ Zero fabricated or interpolated rows.}
+\end{frame}
+
+% ============================================================================
+% SLIDE 12: THANK YOU / Q&A
+% ============================================================================
+\framecard[white]{%
+  \textcolor{CUHKblue}{THANK YOU!}\\[0.55cm]
+  {\Large\textcolor{CUHKdark}{Questions \& Discussion}}\\[0.45cm]
+  {\normalsize\normalfont\textcolor{black!65}{Interactive Report: \texttt{report/final\_report.html} $\cdot$ 211 Measured GPU Trials}}
+}
+
+\end{document}
