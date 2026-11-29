@@ -93,7 +93,7 @@
         {\usebeamercolor[fg]{author}\usebeamerfont{author}\insertauthor}
       \end{textblock*}
       \begin{textblock*}{13.2cm}(1.75cm,7.75cm)
-        {\usebeamercolor[fg]{date}\usebeamerfont{author}\insertdate\quad$\cdot$\quad CSCI5540 Final Presentation (421 A100 Runs)}
+        {\usebeamercolor[fg]{date}\usebeamerfont{author}\insertdate\quad$\cdot$\quad CSCI5540 Final Presentation}
       \end{textblock*}
     }
     \usebackgroundtemplate{
@@ -152,7 +152,7 @@
 % SLIDE 3: PART 2 — WHAT WE BUILT (1:15)
 % ============================================================================
 \begin{frame}{2. What We Built: Harness \& Gateway Admission Controller}
-  \key{Zero kernel hacks: two unit-tested system components deployed cleanly in front of unmodified SGLang.}
+  \key{Zero kernel modifications: two modular system components deployed cleanly in front of unmodified SGLang.}
   \vspace{0.10cm}
 
   \centering
@@ -166,7 +166,7 @@
     ]
     \node[c1, text width=4.45cm] (h) {%
       \textbf{\textcolor{CUHKblue}{1. Agentic Replay Harness}}\\[-1pt]
-      {\tiny\texttt{scripts/stage2/}, \texttt{stage4/} (28 unit tests)}\\[3pt]
+      {\tiny Multi-turn workload \& dual-pool telemetry}\\[3pt]
       {\tiny$\bullet$ Real-tokenizer exact prefix traces}\\
       {\tiny$\bullet$ Tool-delay \& arrival-rate injection}\\
       {\tiny$\bullet$ Mixed 1K+16K \& branch-split suites}\\
@@ -209,11 +209,11 @@
     \node[draw=CUHKorange!80, fill=CUHKorange!7, line width=0.8pt, rounded corners=2pt,
           text width=0.452\textwidth, minimum height=1.55cm, inner sep=4.5pt,
           align=left, font=\scriptsize, anchor=north east] (br) at (\textwidth,0) {%
-      \textbf{Measurement Rigor:} \textbf{421 real GPU trials} ($n\!=\!3$ seeded repeats), exact-prefix verification, zero fabricated data, and explicit negative-boundary testing.%
+      \textbf{Experimental Rigor:} \textbf{421 measured A100 trials} ($n\!=\!3$ seeded repeats/cell), exact-prefix verification, and explicit negative-boundary evaluation.%
     };
   \end{tikzpicture}
   \vfill
-  \source{Code: \texttt{scripts/stage3/admission.py}, \texttt{scripts/stage4/\{traces,replay,run\_stage4b,run\_stage4c\}.py}; Tests: 24/24 Track A + 4/4 Track B passing.}
+  \source{All gateway controllers run purely at the proxy layer with zero modifications to upstream SGLang kernels or schedulers.}
 \end{frame}
 
 % ============================================================================
@@ -290,7 +290,7 @@
     \textbf{Track A Finding $\to$ Pivot to Track B:} Gateway \texttt{Prefix-Age} fixes shared-prefix thrashing \& v0.1.5 OOMs, but at $g\!=\!24$ \emph{unique} prefixes + 0.5\,s tool delay, no sibling refreshes sleeping KV (\textbf{8.8\% hit}). Next: does 2026 hybrid attention + L2 offloading solve this?%
   }
   \vfill
-  \source{Source: \texttt{results/raw/stage\{1,2,3\}.jsonl} (211 real Llama-2-7B runs; all TTFT includes proxy wait from $t_{\text{eligible}}$).}
+  \source{Setup: FP16 Llama-2-7B on SGLang v0.1.5 (211 A100 runs; TTFT includes gateway wait from $t_{\text{eligible}}$).}
 \end{frame}
 
 % ============================================================================
@@ -368,10 +368,10 @@
 
   \vspace{0.05cm}
   \takeaway[CUHKteal]{%
-    \textbf{Source-Verified Root Cause (\texttt{mamba\_radix\_cache.py:738--808}):} When Mamba slots saturate, \texttt{evict\_mamba()} calls \texttt{\_evict\_leaf\_node()}, \textbf{cascading eviction to all Full-Attention KV tokens} on that branch even while 79\% of KV memory sits empty.%
+    \textbf{Root Cause (SGLang \texttt{MambaRadixCache}):} When Mamba slots saturate, \texttt{evict\_mamba()} triggers \texttt{\_evict\_leaf\_node()}, \textbf{cascading eviction to all Full-Attention KV tokens} on that branch even while 79\% of KV memory sits empty.%
   }
   \vfill
-  \source{Source: \texttt{results/raw/stage4b\_diagnosis.jsonl} (\texttt{s4b\_mamba\_ratio} + \texttt{s4b\_slot\_thrashing}, 34 Qwen3.5-9B runs, 0 errors).}
+  \source{Setup: BF16 Qwen3.5-9B on SGLang 0.5.10.post1 (A100 80GB; dual-pool split \& slot-pressure sweeps, 34 runs, 0 errors).}
 \end{frame}
 
 % ============================================================================
@@ -446,7 +446,7 @@
     (2) \texttt{extra\_buffer} is essential for \textbf{sub-chunk / unaligned} tree forks; at chunk multiples, \texttt{no\_buffer} runs leaner with half the slots.%
   }
   \vfill
-  \source{Source: \texttt{results/raw/stage4\_probe.jsonl} (4K split) \& \texttt{stage4b\_diagnosis.jsonl} (\texttt{s4b\_mixed\_depth} + \texttt{s4b\_split\_strategy}, 20 runs).}
+  \source{Setup: BF16 Qwen3.5-9B on SGLang 0.5.10.post1; mixed-depth ($K\!\in\!\{0,16,48,96\}$) \& 3-sibling fork probes (20 runs, 0 errors).}
 \end{frame}
 
 % ============================================================================
@@ -521,7 +521,7 @@
     \textbf{RQ3 Highlight:} \texttt{HiMambaRadixCache} (\texttt{-{}-hicache-io-backend direct}) turns Track A's unsolvable zero-sharing $g\!=\!24$ boundary into \textbf{45.2$\times$ faster p50 TTFT}, provided working set fits inside L2 Host-KV ($L\!\le\!16\text{K}$--32K).%
   }
   \vfill
-  \source{Source: \texttt{results/raw/stage4b\_diagnosis.jsonl} (\texttt{s4b\_hicache\_phase} + \texttt{s4b\_tool\_delay\_tiers}, 48 runs, 0 errors).}
+  \source{Setup: BF16 Qwen3.5-9B on A100 80GB PCIe Gen4$\times$16 + 503\,GB RAM (L2 \texttt{HiCache}, 48 runs, 0 errors).}
 \end{frame}
 
 % ============================================================================
@@ -562,20 +562,20 @@
           \node[below, font=\tiny\bfseries, text=CUHKgreen!80!black] at (\i, -8.2) {(\pct)};
         }
       \end{tikzpicture}\\[0.02cm]
-      {\tiny \texttt{slot\_g12}: \textbf{87.0\%} hit \& \textbf{4.60 req/s} (\#1 all-3); \texttt{mixed}: 74.4\% deep hit.}
+      {\tiny Slot $g\!=\!12$: \textbf{87.0\%} hit \& \textbf{4.60 req/s} (best on all 3); Mixed 16K: 74.4\% deep hit.}
     \end{column}
     \begin{column}{0.45\textwidth}
       {\scriptsize\bfseries (b) Two Honest Negative Boundaries}\\[0.05cm]
       \begin{tikzpicture}
         \node[draw=CUHKred!80, fill=CUHKred!5, rounded corners=3pt, text width=\dimexpr\linewidth-12pt\relax, inner sep=4pt, align=left, font=\tiny] {%
-          \textbf{\textcolor{CUHKred}{1. Short 2K Unique (\texttt{boundary\_short\_unique}):}}\\
+          \textbf{\textcolor{CUHKred}{1. Short 2K Unique Prefixes ($L\!=\!2\text{K}, g\!=\!24$):}}\\
           \texttt{Stock HiCache} wins outright (\textbf{48.6\% hit, 1.50\,s p50, 5.49\,s p95, 5.22 req/s}). Front-end queueing adds pure wait (\textbf{2.57\,s p50, 6.54\,s p95}) $\to$ \textbf{bypass gateway for short prompts!}%
         };
       \end{tikzpicture}
       \vspace{0.08cm}
       \begin{tikzpicture}
         \node[draw=CUHKorange!90!black, fill=CUHKyellow!12, rounded corners=3pt, text width=\dimexpr\linewidth-12pt\relax, inner sep=4pt, align=left, font=\tiny] {%
-          \textbf{\textcolor{CUHKorange!90!black}{2. Pure-L1 Ablation (\texttt{mixed\_depth}, \texttt{no\_cap}):}}\\
+          \textbf{\textcolor{CUHKorange!90!black}{2. Pure-L1 Ablation (Mixed 1K+16K, No Age Cap):}}\\
           Removing \texttt{age\_cap\_s} on L1-only \textbf{degrades} deep hit (\textbf{37.6\% $\to$ 18.6\%}) and explodes wait to \textbf{43.3\,s} (shallow starved to 41.6\,s). Proves work-conserving L1 proxies cannot stop 0.8\,s tool-pause eviction without \textbf{L2 HiCache} (74.4\%) or TTL pinning.%
         };
       \end{tikzpicture}
@@ -587,7 +587,7 @@
     \textbf{2024$\to$2026 Scheduling Inversion:} Modern engine \texttt{lpm} beats L1-only proxies on throughput/p50 with \textbf{0 OOM}, but induces severe tail starvation (\textbf{49.1\,s} p95). Pairing our gateway with L2 \texttt{HiCache} resolves this trade-off on long stressed workloads.%
   }
   \vfill
-  \source{Source: \texttt{results/raw/stage4c\_evaluation.jsonl} (102 runs, $n=3$/cell, 0 errors, 0 OOMs across all 7 baselines \& ablations).}
+  \source{Setup: 7 serving/gateway baselines + ablations on BF16 Qwen3.5-9B (102 A100 runs, $n=3$/cell, 0 errors, 0 OOMs).}
 \end{frame}
 
 % ============================================================================
@@ -615,16 +615,16 @@
     \node[draw=CUHKteal!75, fill=CUHKteal!6, line width=0.8pt, rounded corners=2pt,
           text width=0.452\textwidth, minimum height=1.65cm, inner sep=4.5pt,
           align=left, font=\scriptsize, anchor=north west] at (0,0) {%
-      \textbf{Project Highlights:} (1) Controlled two-era study on identical A100 hardware; (2) Source-verified root causes (\texttt{evict\_mamba}, chunked-prefill checkpoints); (3) Honest negative boundaries.%
+      \textbf{Project Highlights:} (1) Controlled two-era study on identical A100 hardware; (2) Mechanism-level root causes (\texttt{evict\_mamba}, chunked-prefill checkpoints); (3) Honest negative boundaries.%
     };
     \node[draw=CUHKblue!75, fill=CUHKblue!6, line width=0.8pt, rounded corners=2pt,
           text width=0.452\textwidth, minimum height=1.65cm, inner sep=4.5pt,
           align=left, font=\scriptsize, anchor=north east] at (\textwidth,0) {%
-      \textbf{Open Artifacts:} 421 real JSONL runs (0 fabricated), 28/28 unit tests, isolated Track A/B envs, and bilingual offline interactive explorer \texttt{report/final\_report.html}.%
+      \textbf{2026 Deployment Rules:} (1) Size Mamba slots alongside KV tokens; (2) Enable L2 \texttt{HiCache} for long/delayed agents ($L\!\le\!32\text{K}$); (3) Pair \texttt{HybridVal+HiCache} on stressed loads, bypass for 2K prompts.%
     };
   \end{tikzpicture}
   \vfill
-  \source{CSCI5540 Fall 2026 $\cdot$ Group 7 $\cdot$ Proposal v2.0 + \texttt{stage4b-diagnosis.md} + \texttt{stage4c-report.md}.}
+  \source{CSCI5540 Fall 2026 $\cdot$ Group 7 $\cdot$ Department of Computer Science \& Engineering, CUHK.}
 \end{frame}
 
 % ============================================================================
@@ -632,9 +632,7 @@
 % ============================================================================
 \framecard[white]{%
   \textcolor{CUHKblue}{THANK YOU!}\\[0.50cm]
-  {\Large\textcolor{CUHKdark}{Questions \& Live Interactive Demo}}\\[0.42cm]
-  {\normalsize\normalfont\textcolor{CUHKteal}{Interactive Report: \texttt{report/final\_report.html} (\texttt{\_cn.html})}}\\[0.18cm]
-  {\small\normalfont\textcolor{black!65}{421 Real A100 Runs $\cdot$ 2 Built Systems $\cdot$ 28/28 Tests Passing}}
+  {\Large\textcolor{CUHKdark}{Questions}}
 }
 
 \end{document}
