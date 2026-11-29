@@ -144,6 +144,31 @@ python3 scripts/analysis/plot_stage3.py
 
 ```bash
 python3 -m unittest tests/test_stage1.py tests/test_stage2.py tests/test_stage3.py -v
+```
+
+---
+
+## Track B (2026 Extension): Hybrid-Attention `Qwen/Qwen3.5-9B` + Modern SGLang (`0.5.10.post1`)
+
+Track B runs in a completely separate repo-local environment (`.conda/sglang-modern`, zero impact on Track A's frozen `v0.1.5` pin or `stage1..3.jsonl`) to study **dual-pool `MambaRadixCache`** (3:1 Gated DeltaNet + Full Attention) and **tiered L2 Host DRAM `HiCache`** across Stages 4A, 4B, and 4C (210 real GPU runs, 0 errors).
+
+- Proposal v2.0: [docs/CSCI5540_Project_Proposal.pdf](docs/CSCI5540_Project_Proposal.pdf)
+- Implementation blueprint: [docs/stage4-qwen35-plan.md](docs/stage4-qwen35-plan.md)
+- Stage 4B diagnosis & gate: [docs/stage4b-diagnosis.md](docs/stage4b-diagnosis.md)
+- Stage 4C evaluation & RQ1–RQ4 synthesis: [docs/stage4c-report.md](docs/stage4c-report.md)
+- Live progress log: [docs/trackk_b_progress.md](docs/trackk_b_progress.md)
+
+```bash
+source scripts/gpu/env_modern.sh
+python3 -m unittest tests/test_stage4.py -v
+
+# Stage 4A (6 probes), Stage 4B (102 rows), Stage 4C (102 rows)
+bash scripts/gpu/run_stage4.sh probe
+bash scripts/gpu/run_stage4.sh stage4b --skip-existing
+bash scripts/gpu/run_stage4.sh stage4c --repeats 3 --skip-existing
+
+# Regenerate Track B SVG plots and the Two-Era 421-row interactive HTML report
+python3 scripts/analysis/plot_stage4.py
 python3 scripts/analysis/build_final_html_report.py
-# Output: report/final_report.html (self-contained, offline interactive report built from all 211 real JSONL rows)
+# Output: report/final_report.html (self-contained, offline interactive report built from all 421 real JSONL rows)
 ```

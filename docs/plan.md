@@ -1,6 +1,8 @@
-# SGLang RadixAttention reproduction plan
+# SGLang RadixAttention reproduction plan (Track A) & 2026 Hybrid Extension (Track B)
 
-This file is the project plan. The figure-to-command table is [experiment-map.md](experiment-map.md). This step writes those two documents and stops: no SGLang clone, no environment install, no benchmark or plotting code, and no filled result rows.
+> **Scope update (2026-11-28):** Track A (Stages 1–3 on pinned `SGLang v0.1.5` + `Llama-2-7B-Chat`, 211 real A100 runs) is **100% complete** (see [stage1-report.md](stage1-report.md), [stage2-report.md](stage2-report.md), [stage3-report.md](stage3-report.md)). Per the revised proposal ([CSCI5540_Project_Proposal.pdf](CSCI5540_Project_Proposal.pdf), v2.0), the project now adds **Track B (Stages 4A–4C)** extending the study to **`Qwen/Qwen3.5-9B`** (3:1 Gated DeltaNet + Full Attention) and modern upstream SGLang (`MambaRadixCache` + `HiCache`), documented in [stage4-qwen35-plan.md](stage4-qwen35-plan.md). Track A remains frozen as our 2024 pure-Transformer baseline.
+
+This file records the Track A reproduction plan. The figure-to-command table is [experiment-map.md](experiment-map.md).
 
 The course proposal (`CSCI5540_Project_Proposal.pdf`) asks for a pinned-artifact reproduction of RadixAttention on few-shot prompting and multi-turn chat, then an agent replay, then an admission heuristic only if the replay names a bottleneck. `AGENTS.md` and the rules under `.cursor/rules/` keep that order and forbid a new cache manager, attention kernel, or serving engine.
 
