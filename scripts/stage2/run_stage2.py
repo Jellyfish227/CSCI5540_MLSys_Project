@@ -16,6 +16,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -245,6 +246,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-path", default=MODEL_PATH)
     parser.add_argument("--port", type=int, default=30000)
     parser.add_argument("--suite", choices=("smoke", "core", "full"), default="core")
+    parser.add_argument("--smoke-mem-fraction", type=float,
+                        help="Override the static memory fraction only for --suite smoke.")
     parser.add_argument("--sweeps", nargs="+", default=None, help="Filter to specific sweep names.")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument(
@@ -307,6 +310,13 @@ def main(argv: list[str] | None = None) -> int:
         suite=args.suite,
         python=sys.executable,
     )
+    if args.smoke_mem_fraction is not None:
+        if args.suite != "smoke" or not 0.15 <= args.smoke_mem_fraction <= 0.95:
+            print("--smoke-mem-fraction requires --suite smoke and a value from 0.15 to 0.95.", file=sys.stderr)
+            return 2
+        fraction = round(args.smoke_mem_fraction, 2)
+        pairs = [(replace(on, mem_fraction_static=fraction), replace(off, mem_fraction_static=fraction))
+                 for on, off in pairs]
     if args.sweeps:
         allowed = set(args.sweeps)
         pairs = [(on, off) for on, off in pairs if on.sweep in allowed]

@@ -14,8 +14,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
 
-import requests
-
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_QWEN35_SHA = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
 DEFAULT_MODEL_PATH = str(ROOT / "models" / "Qwen3.5-9B" / DEFAULT_QWEN35_SHA)
@@ -292,6 +290,8 @@ def stream_generate_ids(
     timeout_s: float = 180.0,
 ) -> dict[str, Any]:
     """Call modern SGLang 0.5.x POST /generate with exact input_ids and SSE streaming."""
+    import requests
+
     payload = {
         "input_ids": list(input_ids),
         "sampling_params": {
@@ -377,6 +377,8 @@ class ModernSGLangServer:
             raise
 
     def _wait_and_warm_up(self) -> dict[str, Any]:
+        import requests
+
         t0 = time.time()
         while time.time() - t0 < self.ready_timeout_s:
             if self.proc.poll() is not None:
@@ -419,12 +421,16 @@ class ModernSGLangServer:
             return fin.read().decode("utf-8", errors="replace")
 
     def flush_cache(self) -> None:
+        import requests
+
         r = requests.post(f"{self.base_url}/flush_cache", timeout=30.0, proxies=NO_PROXIES)
         if r.status_code != 200:
             raise RuntimeError(f"/flush_cache failed: {r.status_code} {r.text}")
         time.sleep(0.2)
 
     def get_metrics(self) -> dict[str, float]:
+        import requests
+
         r = requests.get(f"{self.base_url}/metrics", timeout=10.0, proxies=NO_PROXIES)
         r.raise_for_status()
         return parse_prometheus_metrics(r.text)

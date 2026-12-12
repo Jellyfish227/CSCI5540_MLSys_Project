@@ -15,8 +15,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
-import requests
-
 from scripts.stage4.common import mean, percentile, stream_generate_ids
 from scripts.stage4.traces import HybridAgentTrace, SessionTrace, TurnSpec
 
@@ -282,6 +280,8 @@ async def _replay_async(
     request_timeout_s: float,
     request_fn: Callable[..., dict],
 ) -> tuple[list[RequestRecord], list[float], float, dict]:
+    import requests
+
     if policy_mode not in ("direct", "fcfs", "prefix_age", "hybrid_value_age"):
         raise ValueError(f"Unsupported policy_mode: {policy_mode}")
 

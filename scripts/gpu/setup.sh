@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$(pwd -P)"
 export UV_CACHE_DIR="$root/.cache/uv" UV_PYTHON_INSTALL_DIR="$root/.cache/python"
-export UV_HTTP_TIMEOUT=600 TMPDIR="$root/.cache/tmp"
+export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-600}" TMPDIR="$root/.cache/tmp"
 mkdir -p "$TMPDIR"
 if ! command -v uv >/dev/null; then
   echo "Install uv first (see README.md)." >&2
@@ -16,6 +16,9 @@ case "${1:-}" in
     pin=501f94444529bad2ea944a42c7c38deae986b827
     if [[ ! -d third_party/sglang/.git ]]; then
       git init -q third_party/sglang
+    fi
+    # An interrupted fetch can leave a valid Git directory with no checkout.
+    if ! git -C third_party/sglang rev-parse --verify -q HEAD >/dev/null; then
       git -C third_party/sglang fetch --depth 1 https://github.com/sgl-project/sglang.git "$pin"
       git -C third_party/sglang checkout --detach "$pin"
     fi
