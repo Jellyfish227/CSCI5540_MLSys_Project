@@ -25,6 +25,10 @@ def render(d: dict) -> str:
     table("benchRows", [(a["short_label"], f'{a["on_hit_pct"]:.2f}', f'{a["off_pps_mean"]:.2f}',
                          f'{a["on_pps_mean"]:.2f}', f'{a["speedup"]:.2f}', f'{b["speedup"]:.2f}')
                         for a, b in zip(s1[::2], s1[1::2])])
+    table("pauseRows", [(r["short"].split("=")[1][:-1], f'{r["on_hit_mean"]:.1f}',
+                         f'{r["on_t50_mean"]/1000:.2f}', f'{r["off_t50_mean"]/1000:.2f}',
+                         f'{r["on_s50"]:.2f}', f'{r["on_rps"]:.2f}')
+                        for r in d["stage2"]["tool_delay"]])
     s2 = d["stage2"]["cache_pressure_workset"]
     points("workHit", [a["on_hit_mean"] for a in s2])
     points("workIdeal", [a["theo_hit_pct"] for a in s2])
@@ -88,4 +92,6 @@ def render(d: dict) -> str:
 
 
 if __name__ == "__main__":
-    OUT.write_text(render(load_archive()), encoding="utf-8")
+    data = render(load_archive())
+    if not OUT.exists() or OUT.read_text(encoding="utf-8") != data:
+        OUT.write_text(data, encoding="utf-8")

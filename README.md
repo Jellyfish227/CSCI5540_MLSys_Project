@@ -1,4 +1,4 @@
-# When Do Agent Prefixes Survive a Tool Call?
+# Prefix Caching for Multi-Agent Workloads
 
 **CSCI5540 Machine Learning Systems · Group 7 · CUHK, Fall 2026**
 
@@ -6,11 +6,11 @@
 
 We study how much work SGLang can reuse when an agent returns from a tool call. A replay client controls prefix sharing, concurrency, tool delays and memory pressure. Two admission policies use the recent prefix history and request age. Both operate outside the server. The serving engines, cache implementations and kernels are upstream releases.
 
-For 24 agents with distinct 16K histories, adding our depth-aware gateway to direct HiCache lowered mean per-run p95 time to first token from 32.77 to 29.08 seconds. With 2K histories the direction reversed. Section 7 of the report gives the seven-policy comparison and the latency cost of waiting at the gateway.
+For 24 agents with distinct 16K histories, adding our depth-aware gateway to direct HiCache lowered mean per-run p95 time to first token from 32.77 to 29.08 seconds. With 2K histories the direction reversed. Section 4.5 of the report gives the seven-policy comparison and the latency cost of waiting at the gateway.
 
 ## Inspect and rebuild the submitted results on CPU
 
-Use the extracted source archive or a clone of [this repository](https://github.com/Jellyfish227/CSCI5540_MLSys_Project). Run commands from the project root in Bash. Open either downloaded HTML file locally to explore the trials. The PDF is the final analysis. The interactive guides retain the November discussion and use the original policy names.
+Use the extracted source archive or a clone of [this repository](https://github.com/Jellyfish227/CSCI5540_MLSys_Project). Run commands from the project root in Bash. Open either downloaded HTML file locally to explore the trials. The PDF is the final analysis. The interactive guides preserve the original November discussion and policy names. The revised paper clarifies the baselines, the limits of the cache counters and the interpretation of the age threshold.
 
 Python 3.11 or later with the standard library is sufficient for the following offline commands. They verify the six files, export the rounded measurements, regenerate the two HTML guides and build the paper's data tables and plot coordinates.
 
@@ -20,7 +20,7 @@ python3 scripts/analysis/build_final_html_report.py
 python3 scripts/analysis/paper_data.py
 ```
 
-To compile the PDF, install a full TeX Live distribution with pdfLaTeX, BibTeX, acmart, ACM-Reference-Format and PGFPlots. We used TeX Live 2026. The build script generates the data, runs LaTeX and BibTeX in a temporary directory, and copies the final PDF into `report/`.
+To compile the PDF, install a full TeX Live distribution with pdfLaTeX, BibTeX, acmart, ACM-Reference-Format and PGFPlots. We used TeX Live 2026. The main file is [CSCI5540_Group7_Final_Report.tex](report/CSCI5540_Group7_Final_Report.tex). Keep [paper/](report/paper/) beside it when importing it into a LaTeX editor. The build script generates the data, runs LaTeX and BibTeX in a temporary directory, and copies the final PDF into `report/`.
 
 ```bash
 bash scripts/analysis/build_paper.sh
@@ -55,7 +55,7 @@ CUDA_VISIBLE_DEVICES="" .cache/tests/bin/python -m unittest discover -s tests -v
 
 ### Install the upstream engines and inputs
 
-Use Linux x86-64, Bash, Git, curl, a C/C++ compiler and [uv](https://docs.astral.sh/uv/). Install uv with `python3 -m pip install uv` in a writable Python environment if needed. Setup needs Internet access to GitHub, PyPI, Hugging Face and the benchmark hosts. The measured platform was one NVIDIA A100 PCIe 80 GB per trial, tensor parallelism 1, with about 503 GiB of system RAM. The December environment used driver 570.124.06 and CUDA 12.8-compatible hardware. Leave ample host memory available for HiCache. The two sets of model weights alone occupy about 32 GiB.
+Use Linux x86-64, Bash, Git, curl, a C/C++ compiler and [uv](https://docs.astral.sh/uv/). Install uv with `python3 -m pip install uv` in a writable Python environment if needed. Setup needs Internet access to GitHub, PyPI, Hugging Face and the benchmark hosts. The measured platform was one NVIDIA A100 PCIe 80 GB per trial, tensor parallelism 1, with about 503 GiB of system RAM. The December environment used driver 570.124.06 and CUDA 12.8-compatible hardware. Leave ample host memory available for HiCache. The two sets of model weights alone occupy about 30.5 GiB.
 
 Run these from a fresh shell before sourcing either environment. Each track can be installed independently.
 

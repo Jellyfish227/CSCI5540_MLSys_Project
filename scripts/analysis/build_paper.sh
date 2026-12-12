@@ -4,6 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 python3 scripts/analysis/paper_data.py
 root="$(pwd -P)"
+# Also support an optional TeX Live user tree inside the working copy.
+if [[ -f "$root/.cache/texmf/tex/latex/acmart/acmart.cls" ]]; then
+    export TEXMFHOME="${TEXMFHOME:-$root/.cache/texmf}"
+    export TEXMFVAR="${TEXMFVAR:-$root/.cache/texlive}"
+    export TEXMFCONFIG="${TEXMFCONFIG:-$root/.cache/texconfig}"
+fi
 name=CSCI5540_Group7_Final_Report
 build="$(mktemp -d)"
 trap 'rm -rf -- "$build"' EXIT

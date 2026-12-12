@@ -17,3 +17,13 @@ results/plots/*
 !.cursor/commands/
 !.cursor/skills/
 /submission/
+
+# Local editor output from compiling the report in place
+/report/CSCI5540_Group7_Final_Report.aux
+/report/CSCI5540_Group7_Final_Report.bbl
+/report/CSCI5540_Group7_Final_Report.blg
+/report/CSCI5540_Group7_Final_Report.fdb_latexmk
+/report/CSCI5540_Group7_Final_Report.fls
+/report/CSCI5540_Group7_Final_Report.log
+/report/CSCI5540_Group7_Final_Report.out
+/report/CSCI5540_Group7_Final_Report.synctex*
