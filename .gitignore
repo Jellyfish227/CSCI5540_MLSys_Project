@@ -11,11 +11,7 @@ results/raw/*
 results/plots/*
 !results/plots/.gitkeep
 
-## Cursor exclusion rules
 .cursor/
-!.cursor/rules/
-!.cursor/commands/
-!.cursor/skills/
 /submission/
 
 # Local editor output from compiling the report in place

@@ -3,9 +3,8 @@
 Stage 2 speaks to the same pinned SGLang v0.1.5 server (commit 501f9444).
 It compares prefix reuse off (`--model-mode no-cache`) against prefix reuse on
 with the stock `lpm` scheduler, using identical predetermined agent traces,
-KV memory budgets (`--mem-fraction-static`), output-length caps, and client
-concurrency limits. No new cache manager, kernel, or Stage 3 admission policy
-is implemented here.
+static memory fractions, output-length caps and client concurrency limits.
+Actual KV capacities come from the measured server startup logs.
 """
 
 from __future__ import annotations
@@ -447,9 +446,8 @@ def build_stage2_matrix(
 ) -> list[tuple[Stage2Spec, Stage2Spec]]:
     """Build matched (reuse_on_lpm, reuse_off) pairs for Stage 2 sweeps.
 
-    Llama-2-7b-chat-hf has context_len=4096. All configurations stay strictly
-    within 4096 tokens (prompt + output); 8K and 16K prefixes are omitted with
-    reason documented per Proposal & docs/plan.md.
+    The Llama-2-7B-Chat context limit is 4,096 tokens including the output.
+    Longer contexts are evaluated separately in Track B.
     """
     if repeats < 1:
         raise ValueError("repeats must be >= 1")
@@ -513,7 +511,7 @@ def build_stage2_matrix(
                 )
             )
 
-        # Sweep 3: Concurrency & temporal locality under A10G-like KV budget (~16K tokens)
+        # Sweep 3: Concurrency and temporal locality at a reduced static memory fraction
         for conc in (1, 4, 16, 32):
             configs.append(
                 (

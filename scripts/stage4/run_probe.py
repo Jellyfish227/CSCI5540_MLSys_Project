@@ -1,9 +1,9 @@
-"""Stage 4A Micro-Probe: Calibrate Qwen/Qwen3.5-9B dual-pool memory, split cliff, and L1/L2/recompute curves.
+"""Measure branch reuse and continuation TTFT on Qwen3.5-9B.
 
-Empirically verifies on real hardware before launching Stage 4B sweeps:
-1. Multi-turn L1 MambaRadixCache hit rate and TTFT speedup.
-2. Split-node checkpoint cliff (`no_buffer` vs `extra_buffer` on shared prefix divergence).
-3. `T_recompute(L)` vs `T_L1_hit(L)` vs `T_L2_hicache_reload(L)` across L in {4096, 16384, 32768, 65536}.
+The branch configurations also differ in page size, pool limits and host tier.
+The curve records end-to-end TTFT. Its historical field names `l1_hit` and
+`l2_reload` identify immediate and post-pressure requests. They do not
+establish which tier served each request or isolate PCIe transfer time.
 """
 
 from __future__ import annotations
@@ -70,8 +70,7 @@ def run_probe() -> None:
     print(f"Stage 4A Probe | sglang={sg_ver} | gpu={gpu}")
 
     # ------------------------------------------------------------------
-    # Probe 1: HiMambaRadixCache (L1 + L2 Host DRAM, direct IO, tight L1 Mamba pool=12)
-    # Measures T_cold (recompute), T_L1_hit, and T_L2_reload across L = 4K, 16K, 32K, 64K!
+    # Probe 1: HiCache with 16 device slots, direct I/O and write-through.
     # ------------------------------------------------------------------
     cfg_hi = ServerConfig(
         model_path=DEFAULT_MODEL_PATH,
@@ -79,14 +78,14 @@ def run_probe() -> None:
         page_size=64,
         context_length=66560,
         mem_fraction_static=0.55,
-        max_total_tokens=196608,       # 6.0 GB GPU KV (enough for 64K + evictors)
-        max_mamba_cache_size=16,       # 16 Mamba slots (~0.77 GB GPU) -> easy deterministic L1 eviction!
+        max_total_tokens=196608,
+        max_mamba_cache_size=16,
         mamba_scheduler_strategy="extra_buffer",
         schedule_policy="lpm",
         enable_hierarchical_cache=True,
         hicache_io_backend="direct",
         hicache_write_policy="write_through",
-        hicache_ratio=3.0,             # 18 GB Host KV + 36 Host Mamba slots (~20 GB Host DRAM)
+        hicache_ratio=3.0,
     )
     srv_hi = ModernSGLangServer(cfg_hi, LOG_DIR / "probe_hicache.log")
     info_hi = srv_hi.start()
@@ -111,35 +110,32 @@ def run_probe() -> None:
             "siblings": split_results,
         })
 
-        # 1B: L1 vs L2 HiCache vs Recompute across L = 4K, 16K, 32K, 64K
+        # 1B: Compare immediate, post-pressure and cold continuations.
         for idx, L in enumerate((4096, 16384, 32768, 65536)):
             srv_hi.flush_cache()
-            # Base prefix of length L (page-aligned to 64) + 128-token turn-0 suffix -> caches checkpoint at L+128
-            # Actually: send Turn 0 of length L (exact multiple of 64) with max_new=16 -> caches L tokens!
-            # Then Turn 1 = base_L + 128 tokens -> hits L tokens in L1!
-            # Then evict L1 Mamba pool (12 slots) with 16 unique 256-token cold dummy requests -> base_L stays in L2 Host DRAM!
-            # Then Turn 2 = base_L + 128 different tokens -> loads L tokens from L2 HiCache!
+            # First extend the prefix immediately, then try a distinct
+            # suffix after 24 other requests have competed for 16 slots.
             base_ids = _make_ids(500 + idx, L)
             r_cold = _send(srv_hi.base_url, base_ids, max_new=16)
             turn1_ids = base_ids + _make_ids(600 + idx, 128)
             r_l1 = _send(srv_hi.base_url, turn1_ids, max_new=16)
 
-            # Evict L1 Mamba pool (max_mamba_cache_size=16) with 24 distinct 256-token dummy prompts
+            # Apply pressure with distinct 256-token prompts.
             for d in range(24):
                 _ = _send(srv_hi.base_url, _make_ids(2000 + idx * 100 + d, 256), max_new=4)
 
-            # Re-request base_ids + different 128-token suffix (must reload from L2 Host DRAM if backed up!)
+            # The response reports cached tokens without identifying their tier.
             turn2_ids = base_ids + _make_ids(700 + idx, 128)
             r_l2 = _send(srv_hi.base_url, turn2_ids, max_new=16)
 
-            # Also measure pure cold recompute of length L+128 after /flush_cache for exact apples-to-apples comparison
+            # Repeat the same input after a flush to measure cold TTFT.
             srv_hi.flush_cache()
             r_recompute = _send(srv_hi.base_url, turn2_ids, max_new=16)
 
             print(
                 f"  [Curve L={L:5d}] recompute={r_recompute['ttft_ms']:7.1f}ms | "
-                f"L1_hit={r_l1['ttft_ms']:6.1f}ms (hit={r_l1['hit_rate']*100:5.1f}%) | "
-                f"L2_reload={r_l2['ttft_ms']:7.1f}ms (hit={r_l2['hit_rate']*100:5.1f}%)"
+                f"immediate={r_l1['ttft_ms']:6.1f}ms (hit={r_l1['hit_rate']*100:5.1f}%) | "
+                f"after_pressure={r_l2['ttft_ms']:7.1f}ms (hit={r_l2['hit_rate']*100:5.1f}%)"
             )
             _append_row({
                 "probe": "l1_l2_recompute_curve",
@@ -184,7 +180,7 @@ def run_probe() -> None:
             r = _send(srv_v1.base_url, sib_ids, max_new=16)
             split_v1.append({"sibling": sib, **r})
             print(f"  [Split no_buffer] sib={sib}: ttft={r['ttft_ms']}ms cached={r['cached_tokens']}/{r['prompt_tokens']} hit={r['hit_rate']*100:.1f}%")
-        # Also test multi-turn continuation (non-splitting!) under no_buffer
+        # Test a continuation without branching under no_buffer.
         srv_v1.flush_cache()
         r_mt0 = _send(srv_v1.base_url, shared_4k, max_new=16)
         r_mt1 = _send(srv_v1.base_url, shared_4k + _make_ids(200, 128), max_new=16)

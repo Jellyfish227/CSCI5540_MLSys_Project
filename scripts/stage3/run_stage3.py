@@ -1,13 +1,13 @@
-"""Run Stage 3 four-way controlled evaluation and age-cap ablation on pinned SGLang v0.1.5.
+"""Run Stage 3 four-way controlled evaluation and age-threshold ablation on pinned SGLang v0.1.5.
 
-Compares on identical traces, KV budgets, output caps, and seeds:
+Compares policies at matched traces, memory fractions, output caps and seeds.
 1. `reuse_off`           — `--model-mode no-cache` + matched FCFS client queue
 2. `reuse_on_stock_lpm`  — stock SGLang `lpm` scheduler (direct unthrottled submit)
 3. `reuse_on_fcfs_proxy` — stock SGLang `lpm` + matched FCFS front-end queue
-4. `reuse_on_prefix_age` — stock SGLang `lpm` + proposed age-capped prefix-aware admission
+4. `reuse_on_prefix_age` — stock SGLang `lpm` + prefix-aware admission with an age threshold
 
-Plus an age-cap ablation (`age_cap_s` in 2.0, 5.0, 8.0, 15.0, None) on the primary
-LRU-thrashing scenario (`workset_g12_m024`) to quantify cache reuse vs fairness.
+On `workset_g12_m024` we also vary `age_cap_s` (2, 5, 8, 15 seconds or disabled)
+to study cache reuse and waiting time.
 """
 
 from __future__ import annotations
@@ -249,7 +249,7 @@ def build_stage3_matrix(
                 )
 
     if suite == "full":
-        # Age-cap fairness ablation on primary LRU-thrashing bottleneck scenario.
+        # Vary the age threshold at a fixed memory fraction and group count.
         ablation_kwargs = scenarios[0][1]
         for cap in (2.0, 5.0, 8.0, 15.0, None):
             for rep in range(1, repeats + 1):
@@ -462,7 +462,7 @@ def _existing_run_ids(path: Path) -> set[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run Stage 3 four-way controlled evaluation and age-cap ablation."
+        description="Run Stage 3 four-way controlled evaluation and age-threshold ablation."
     )
     parser.add_argument("--sglang-home", type=Path, default=ROOT / "third_party" / "sglang")
     parser.add_argument("--model-path", default=MODEL_PATH)

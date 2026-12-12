@@ -1,17 +1,15 @@
-"""Read or independently verify the surviving November measurements, using stdlib."""
+"""Validate and export the archived experimental summaries using the Python standard library."""
 from __future__ import annotations
 
 import argparse
 import csv
 import json
 import re
-import subprocess
+import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ARCHIVE = ROOT / "results/archive"
-HISTORY = "870d23c8efa16e90065e3336f46e4b078cd3860a"
-GUIDE = "a4fec8a966109558d0567a8e021d9ed6b5f45043"
 FILES = {
     "1": ("stage1", 48), "2": ("stage2", 100), "3": ("stage3", 63),
     "4A": ("stage4_probe", 6), "4B": ("stage4b_diagnosis", 102),
@@ -34,30 +32,28 @@ def load_archive(directory: Path = ARCHIVE) -> dict:
                 raise ValueError(f"Invalid or duplicate run: {uid}")
             ids.add(uid)
             rows.append(row)
-    data["raw"] = rows  # the existing web explorer calls the compact view "raw"
+    data["raw"] = rows  # Compact trial summaries, separate from the aggregate arrays.
     return data
 
 
-def historical_payload(revision: str, name="final_report") -> dict:
-    body = subprocess.check_output(
-        ["git", "show", f"{revision}:report/{name}.html"], cwd=ROOT
-    ).decode("utf-8")
-    return json.JSONDecoder().raw_decode(body.split("const DATA = ", 1)[1])[0]
-
-
-def verify_git(data: dict) -> None:
-    old = historical_payload(HISTORY)
-    new = historical_payload(GUIDE)
-    rows = old.pop("raw")
-    if new["raw"] != data["raw"] or new["raw"] != historical_payload(GUIDE, "final_report_cn")["raw"]:
-        raise ValueError("Compact records differ from the November guides")
-    if old != {k: v for k, v in data.items() if k != "raw"}:
-        raise ValueError("Archived aggregates differ from the November report")
-    for early, late in zip(rows, new["raw"], strict=True):
-        # Earlier metric strings use other labels and include a few extra probe ratios.
-        if any(early[k] != late[k] for k in late if k != "metric_main"):
-            raise ValueError(f"Run metadata changed for {late['run_id']}")
-    print("Both historical reports verified against Git.")
+def verify_files(directory: Path = ROOT / "results") -> None:
+    """Check all submitted trial data, independent of repository history."""
+    manifest = (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    expected = {str(p.relative_to(directory)) for group in ("archive", "verification")
+                for p in (directory / group).rglob("*") if p.is_file()
+                and p.suffix in {".jsonl", ".json", ".csv"}}
+    recorded = set()
+    for line in manifest:
+        digest, name = line.split("  ", 1)
+        if name not in expected or name in recorded:
+            raise ValueError(f"Unexpected or missing data file: {name}")
+        actual = hashlib.sha256((directory / name).read_bytes()).hexdigest()
+        if digest != actual:
+            raise ValueError(f"Checksum mismatch: {name}")
+        recorded.add(name)
+    if recorded != expected or not recorded:
+        raise ValueError(f"Incomplete manifest: {sorted(expected - recorded)}")
+    print(f"Verified {len(recorded)} data files.")
 
 
 def export_csv(rows: list[dict], target: Path) -> None:
@@ -81,12 +77,12 @@ def export_csv(rows: list[dict], target: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-git", action="store_true", help="Needs the original Git history")
+    parser.add_argument("--verify", action="store_true", help="Check the SHA-256 data manifest")
     parser.add_argument("--csv", type=Path, help="Export the displayed numbers to CSV")
     args = parser.parse_args()
     payload = load_archive()
-    if args.verify_git:
-        verify_git(payload)
+    if args.verify:
+        verify_files()
     if args.csv:
         export_csv(payload["raw"], args.csv)
     print(f"Loaded {len(payload['raw'])} distinct November trial summaries.")

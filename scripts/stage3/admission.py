@@ -6,11 +6,9 @@ against the same pinned SGLang v0.1.5 `/generate` streaming endpoint:
 
 - `direct`: submits each eligible turn immediately to SGLang's stock `lpm`
   scheduler without front-end concurrency holding (stock baseline).
-- `fcfs`: matched FIFO front-end admission queue up to `admission_limit`
-  in-flight requests (isolates proxy/queueing effects).
-- `prefix_age`: age-capped prefix-aware admission heuristic over ready requests
-  using recent completions as a residency estimate (no future requests; strict
-  per-session turn order; starvation bounded by `age_cap_s`).
+- `fcfs`: FIFO baseline with the same client concurrency limit as `prefix_age`.
+- `prefix_age`: prioritize recent sessions and groups until a turn has
+  waited at least `age_cap_s`. Overdue turns get priority at the next opening.
 """
 
 from __future__ import annotations
@@ -87,15 +85,15 @@ class FCFSAdmissionPolicy(AdmissionPolicy):
 
 
 class PrefixAgeAdmissionPolicy(AdmissionPolicy):
-    """Age-capped prefix-aware admission using recent completions as residency estimate.
+    """Prefix-aware admission using recent completions as a residency estimate.
 
     Design invariants:
     - Operates strictly over currently ready requests (uses no future requests).
     - Preserves per-session turn dependencies (managed by session coroutines).
     - Recent completions in bounded LRU windows (`recent_window`) act solely as
       a client-side residency estimate of what remains hot in SGLang's radix tree.
-    - Any ready request waiting >= `age_cap_s` preempts locality preference so
-      starvation is bounded.
+    - The oldest overdue request takes the next available slot.
+      Wait times can exceed `age_cap_s` when slots are busy.
     """
 
     name = "prefix_age"
@@ -127,7 +125,7 @@ class PrefixAgeAdmissionPolicy(AdmissionPolicy):
     def select_index(self, ready: list[PendingTurn], now: float) -> int:
         self.total_admissions += 1
 
-        # 1. Starvation guard: admit the oldest overdue request first.
+        # 1. Admit the oldest overdue request first.
         if self.age_cap_s is not None:
             overdue = [
                 i for i, item in enumerate(ready) if (now - item.t_eligible) >= self.age_cap_s

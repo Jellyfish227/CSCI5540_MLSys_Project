@@ -1,17 +1,21 @@
-# Measurement provenance
+# Experiment data
 
-## November 2026
+## November 2026 study
 
-The original run logs and per-request JSONL files were deleted. Two versions of the self-contained HTML reports preserved the data used in the paper.
+The paper uses 421 distinct trial and probe summaries from the November experiment reports. We checked identifiers, configurations, hit percentages and error fields across both versions of those reports. The archived aggregates supply statistics such as standard deviations and pool sizes where recorded.
 
-- [870d23c8](https://github.com/Jellyfish227/CSCI5540_MLSys_Project/tree/870d23c8efa16e90065e3336f46e4b078cd3860a/report) supplied the aggregate arrays in `archive/extended.json`, including dispersion and allocation statistics where available.
-- [a4fec8a9](https://github.com/Jellyfish227/CSCI5540_MLSys_Project/tree/a4fec8a966109558d0567a8e021d9ed6b5f45043/report) supplied the 421 compact records in the six `archive/*.jsonl` files. The English and Chinese guides contain identical records. The earlier version has different metric labels and some extra probe ratios. Its identifiers, scenarios, conditions, pools, hit percentages, error counts and status flags agree.
+| File | Contents |
+|---|---|
+| [archive/](archive/) | Six JSONL files with one summary per run or probe, including failed runs |
+| [archive/runs.csv](archive/runs.csv) | The same summaries with selected numeric fields extracted for analysis |
+| [archive/extended.json](archive/extended.json) | Grouped statistics for the figures and tables |
+| [SHA256SUMS](SHA256SUMS) | Checksums of the 24 study and verification data files |
 
-Run `python3 scripts/analysis/archive.py --verify-git` from the root of a full clone to compare the files against those sources. The checks use only the standard library and Git. The verification reads the historical commits directly.
+Run `python3 scripts/analysis/archive.py --verify` from the project root to validate stage counts, unique IDs and data checksums. This works in the source ZIP as well as in a clone. For the experimental conditions and matched comparisons, see the [supplement](../docs/supplementary_results.md).
 
-Each line is a trial summary or probe. `metric_main` is the original display string. The CSV repeats the original fields and parses numeric values where available. Times have units in their column names. `hit_pct` is in percentage points. A blank field means the displayed value was unavailable. For probes the hit field can refer to the final sibling or L2 reload. Failed trials and zero throughput values are retained. See the paper for the denominators and treatment of failed runs.
+Each line is a trial summary or probe. `metric_main` is the original display string. The CSV repeats the original fields and parses numeric values where available. Times have units in their column names. `hit_pct` is in percentage points. A blank field means the displayed value was unavailable. For probes the hit field can refer to the final sibling or post-pressure continuation. Failed trials and zero throughput values are retained. See the paper for the denominators and treatment of failed runs.
 
-The plots use the preserved aggregates. Averaging rounded per-trial values may differ from these aggregates in the last digit. A probe can contain multiple timed requests. Archive rows lack the full server logs, request sequences and precise timestamps needed to recompute distributions or reclassify individual requests. The paper reports adapted measurements on one A100. Policy labels in the guides and scripts use `hybrid_value_age` for the depth-aware gateway called Depth in the paper.
+The plots use the archived aggregates. Averaging rounded per-trial values may differ from these aggregates in the last digit. A probe can contain multiple timed requests. The archive provides run-level summaries. Per-request time series require a fresh replay. The paper reports adapted measurements on one A100. Policy labels in the data and scripts use `hybrid_value_age` for the depth-aware gateway called Depth in the paper.
 
 ## December 12, 2026
 

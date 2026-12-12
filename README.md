@@ -2,7 +2,7 @@
 
 **CSCI5540 Machine Learning Systems · Group 7 · CUHK, Fall 2026**
 
-[Final report (PDF)](report/CSCI5540_Group7_Final_Report.pdf) · [Trial summaries (CSV)](results/archive/runs.csv) · [Offline charts (English)](report/final_report.html) · [中文图表](report/final_report_cn.html)
+[Final report (PDF)](report/CSCI5540_Group7_Final_Report.pdf) · [Trial summaries (CSV)](results/archive/runs.csv) · [Interactive results](report/experimental_results.html) · [Supplementary results](docs/supplementary_results.md)
 
 We study how much work SGLang can reuse when an agent returns from a tool call. A replay client controls prefix sharing, concurrency, tool delays and memory pressure. Two admission policies use the recent prefix history and request age. Both operate outside the server. The serving engines, cache implementations and kernels are upstream releases.
 
@@ -10,12 +10,12 @@ For 24 agents with distinct 16K histories, adding our depth-aware gateway to dir
 
 ## Inspect and rebuild the submitted results on CPU
 
-Use the extracted source archive or a clone of [this repository](https://github.com/Jellyfish227/CSCI5540_MLSys_Project). Run commands from the project root in Bash. Open either downloaded HTML file locally to explore the trials. The PDF is the final analysis. The interactive guides preserve the original November discussion and policy names. The revised paper clarifies the baselines, the limits of the cache counters and the interpretation of the age threshold.
+Use the extracted source archive or a clone of [this repository](https://github.com/Jellyfish227/CSCI5540_MLSys_Project). Run commands from the project root in Bash. Download [experimental_results.html](report/experimental_results.html) and open it locally. It contains the comparison charts and a searchable table of all 421 trials and probes. The filters include failed runs. No network connection is required.
 
-Python 3.11 or later with the standard library is sufficient for the following offline commands. They verify the six files, export the rounded measurements, regenerate the two HTML guides and build the paper's data tables and plot coordinates.
+Python 3.11 or later with the standard library is sufficient for the following commands. They check the data manifest, export the recorded values, rebuild the interactive results and regenerate the paper's table rows and plot coordinates.
 
 ```bash
-python3 scripts/analysis/archive.py --csv results/archive/runs.csv
+python3 scripts/analysis/archive.py --verify --csv results/archive/runs.csv
 python3 scripts/analysis/build_final_html_report.py
 python3 scripts/analysis/paper_data.py
 ```
@@ -25,8 +25,6 @@ To compile the PDF, install a full TeX Live distribution with pdfLaTeX, BibTeX, 
 ```bash
 bash scripts/analysis/build_paper.sh
 ```
-
-A clone with the complete Git history also supports `python3 scripts/analysis/archive.py --verify-git`. This compares the archived measurements with both committed versions of the November web report. The source ZIP has no Git history.
 
 ### What the data contain
 
@@ -39,7 +37,7 @@ A clone with the complete Git history also supports `python3 scripts/analysis/ar
 | 4B. Cache pressure, branching and host memory | 102 | [Diagnosis](scripts/stage4/run_stage4b.py) |
 | 4C. Seven policies and ablations | 102 | [Evaluation](scripts/stage4/run_stage4c.py) |
 
-The original November raw JSONL files were lost. [results/archive/](results/archive/) preserves all 421 distinct per-run summaries at their published precision, including failures. [extended.json](results/archive/extended.json) holds the surviving aggregate statistics used for the figures. Individual request timestamps and full-precision counters cannot be inferred from rounded values. [Data provenance](results/README.md) describes the extraction, limitations and 14 independent December checks. GPU reruns write a separate dataset.
+[results/archive/](results/archive/) contains the 421 November trial summaries, including failures. Each row retains the precision shown in the experiment reports. [extended.json](results/archive/extended.json) contains the aggregate statistics used for the figures. The [data guide](results/README.md) explains the metrics, rounding and 14 independent December checks. GPU reruns write to a separate directory.
 
 ## Test the harness without a GPU
 

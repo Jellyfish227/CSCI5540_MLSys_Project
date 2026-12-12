@@ -1,8 +1,7 @@
-"""Run the Stage 2 controlled agent-workload sweeps against pinned SGLang v0.1.5.
+"""Run controlled workloads on pinned SGLang v0.1.5.
 
-Every measured trial launches a fresh pinned server process (after an isolated
-warmup process so cold-start vs steady-state behavior is consistent and the
-radix tree begins empty). No Stage 3 admission policy is included here.
+Each measurement starts a fresh server. Warmup runs in a separate process
+once per invocation by default, or before every trial with --warmup-per-trial.
 """
 
 from __future__ import annotations

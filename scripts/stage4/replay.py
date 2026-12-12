@@ -1,11 +1,7 @@
-"""Async agent replay engine and pluggable front-end admission policies for Stage 4 (Qwen3.5-9B).
+"""Replay Stage 4 traces using the selected client policy.
 
-Supports:
-- `direct`: unthrottled submission directly to SGLang.
-- `fcfs`: matched concurrency ceiling FIFO queue.
-- `prefix_age`: Track A's depth-blind age-capped prefix-affinity admission.
-- `hybrid_value_age`: Track B's Depth/FLOP-Weighted Age-Capped Hybrid Controller
-  that accounts for MambaRadixCache's O(1) slot cost vs O(L) FLOP savings asymmetry.
+Direct mode submits every eligible request. FIFO and the two locality
+policies enforce the same client concurrency limit within a comparison.
 """
 
 from __future__ import annotations
@@ -95,7 +91,7 @@ class FCFSAdmissionPolicy(AdmissionPolicy):
 
 
 class PrefixAgeAdmissionPolicy(AdmissionPolicy):
-    """Track A's depth-blind age-capped prefix-affinity policy (baseline comparison)."""
+    """Prioritize overdue requests, then recent sessions and prefix groups."""
 
     name = "prefix_age"
 
@@ -149,17 +145,15 @@ class PrefixAgeAdmissionPolicy(AdmissionPolicy):
 
 
 class HybridValueAgeAdmissionPolicy(AdmissionPolicy):
-    """Stage 4C Depth/FLOP-Weighted Age-Capped Hybrid Controller.
+    """Rank ready turns using age, recency and optional prompt-length buckets.
 
-    Exploits MambaRadixCache's O(1) slot cost vs O(L) FLOP savings asymmetry:
-    - Tier 0 (Starvation Guard): any turn waiting >= `age_cap_s` is admitted immediately (FIFO).
-    - Tier 1 (Hot Mamba-Slot Locality, Value-Weighted): ready turns matching a recently
-      completed session or prefix group are admitted first, ranked by estimated prefix
-      compute savings (`len(prompt_token_ids)` when `depth_weighting=True`) so expensive
-      16K–32K agent continuations renew their Mamba checkpoints ahead of 1K shallow requests.
-    - Tier 2 (Depth-Gated Cold Batching): when no hot match is ready, if `depth_weighting`
-      is enabled, admit deeper multi-turn sessions first (draining high-FLOP cohorts cleanly
-      without interleaving shallow noise bursts that would evict their Mamba slots).
+    The oldest overdue request takes the next available slot. Its wait may
+    exceed the age threshold. Recent sessions take priority over recent
+    groups. Within each class, optional depth weighting compares the number
+    of whole 1,024-token blocks before recency. For cold requests it favors
+    inputs of at least `min_deep_tokens` before falling back to FIFO.
+    Prompt length is a proxy for potential savings. The client cannot observe
+    checkpoint residency or the computation actually saved by a hit.
     """
 
     name = "hybrid_value_age"
@@ -197,14 +191,14 @@ class HybridValueAgeAdmissionPolicy(AdmissionPolicy):
     def select_index(self, ready: list[PendingTurn], now: float) -> int:
         self.total_admissions += 1
 
-        # Tier 0: bounded starvation guard
+        # Tier 0: oldest overdue turn at the next available slot
         if self.age_cap_s is not None:
             overdue = [i for i, x in enumerate(ready) if (now - x.t_eligible) >= self.age_cap_s]
             if overdue:
                 self.age_cap_admissions += 1
                 return min(overdue, key=lambda i: (ready[i].t_eligible, ready[i].seq_no))
 
-        # Tier 1A: Hot session match — prioritize highest FLOP-per-slot savings (prefix depth)
+        # Tier 1A: recent session matches
         s_hits = [i for i, x in enumerate(ready) if x.turn.session_id in self._recent_sessions]
         if s_hits:
             self.session_hit_admissions += 1
@@ -227,7 +221,7 @@ class HybridValueAgeAdmissionPolicy(AdmissionPolicy):
                 ),
             )
 
-        # Tier 1B: Hot prefix-group match — value-weighted by shared prefix depth
+        # Tier 1B: recent prefix-group matches
         g_hits = [i for i, x in enumerate(ready) if x.turn.prefix_group in self._recent_groups]
         if g_hits:
             self.group_hit_admissions += 1
@@ -245,7 +239,7 @@ class HybridValueAgeAdmissionPolicy(AdmissionPolicy):
                 key=lambda i: (self._recent_groups[ready[i].turn.prefix_group][0], -ready[i].t_eligible),
             )
 
-        # Tier 2: Cold admission — protect deep multi-turn agents from shallow noise bursts
+        # Tier 2: optional priority for long cold requests
         if self.depth_weighting:
             deep_ready = [
                 i
@@ -254,7 +248,7 @@ class HybridValueAgeAdmissionPolicy(AdmissionPolicy):
             ]
             if deep_ready:
                 self.deep_priority_admissions += 1
-                # Prefer continuing deeper turns (already invested compute), then oldest deep arrival
+                # Rank by turn index, length bucket and eligibility time.
                 return max(
                     deep_ready,
                     key=lambda i: (

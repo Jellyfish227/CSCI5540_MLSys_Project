@@ -1,11 +1,8 @@
-"""Stage 4B Controlled Diagnosis Runner on Qwen/Qwen3.5-9B + Modern SGLang.
+"""Run the Stage 4B hybrid cache sweeps on Qwen3.5-9B.
 
-Executes Axis 1 (Dual-Pool Imbalance, Mamba Slot Thrashing, Split Cliff, Mixed-Depth Eviction)
-and Axis 2 (L1 vs L2 HiCache vs O(N) Recompute 2D Phase Grid & Unique-Prefix Tool-Delay Tiers).
-
-Reuses a live SGLang server across consecutive trials that share the exact same ServerConfig,
-resetting L1/L2 cache cleanly via POST /flush_cache before every trial to eliminate 19 GB
-weight reload overhead while preserving strict empty-cache isolation.
+The first set varies memory allocations, sharing, branching and prompt lengths.
+The second compares reuse off, device caching and HiCache. Trials with the
+same server configuration reuse a process and request a cache flush between runs.
 """
 
 from __future__ import annotations
@@ -73,10 +70,10 @@ def build_stage4b_jobs(
         return sweeps is None or sw in sweeps
 
     # =========================================================================
-    # AXIS 1: Dual-Pool Imbalance, Mamba-Slot Thrashing, Split Cliff, Mixed-Depth
+    # AXIS 1: Memory split, prefix groups, branching and mixed lengths
     # =========================================================================
 
-    # 1. s4b_mamba_ratio: fixed GPU mem_fraction_static=0.28 (~5 GB cache budget after 17.6 GB weights),
+    # 1. s4b_mamba_ratio: fixed GPU mem_fraction_static=0.28,
     # sweep --mamba-full-memory-ratio in {0.08, 0.20, 0.40, 0.70, 0.90} (n=2)
     if want("s4b_mamba_ratio"):
         for ratio in (0.08, 0.20, 0.40, 0.70, 0.90):
@@ -119,7 +116,7 @@ def build_stage4b_jobs(
                     )
                 )
 
-    # 2. s4b_slot_thrashing: Abundant KV tokens (262K = 8 GB, never fills!) + tight Mamba pool (36 slots)
+    # 2. s4b_slot_thrashing: 262,144 KV positions and 36 recurrent slots
     # Sweep distinct prefix groups g in {4, 12, 24, 32} x {reuse_off, l1_mamba_radix} x n=3
     if want("s4b_slot_thrashing"):
         for cond, disable_rc in (("reuse_off", True), ("l1_mamba_radix", False)):
@@ -207,7 +204,7 @@ def build_stage4b_jobs(
                     )
 
     # 4. s4b_mixed_depth: 8 deep agents (16K, 4 turns, unique) + K shallow 1K noise sessions (K in 0, 16, 48, 96)
-    # Fixed tight Mamba pool (36 slots) + abundant KV pool (262K tokens = 8 GB) (n=3)
+    # 36 recurrent slots and 262,144 KV positions (n=3)
     if want("s4b_mixed_depth"):
         cfg_mix = ServerConfig(
             model_path=model_path,
@@ -254,10 +251,10 @@ def build_stage4b_jobs(
                 )
 
     # =========================================================================
-    # AXIS 2: L1 vs L2 HiCache vs Linear Recompute Phase Diagram & Tool Delays
+    # AXIS 2: Cache configuration, context length, concurrency and tool delays
     # =========================================================================
 
-    # Shared tier server configs (tight L1 Mamba=40 -> 24 unique sessions overflow L1 into L2!)
+    # The three configurations have the same requested device pool limits.
     tier_cfgs = [
         (
             "reuse_off",
@@ -267,8 +264,8 @@ def build_stage4b_jobs(
                 page_size=64,
                 context_length=66560,
                 mem_fraction_static=0.55,
-                max_total_tokens=327680,   # 10 GB GPU KV (fits 4x64K or 12x16K comfortably)
-                max_mamba_cache_size=40,   # 40 GPU Mamba slots (overflows cleanly at 24 unique sessions)
+                max_total_tokens=327680,
+                max_mamba_cache_size=40,
                 mamba_scheduler_strategy="extra_buffer",
                 schedule_policy="lpm",
                 disable_radix_cache=True,
@@ -307,13 +304,13 @@ def build_stage4b_jobs(
                 enable_hierarchical_cache=True,
                 hicache_io_backend="direct",
                 hicache_write_policy="write_through",
-                hicache_ratio=2.5,         # ~25 GB Host KV + ~100 Host Mamba slots
+                hicache_ratio=2.5,
             ),
         ),
     ]
 
     # 5. s4b_hicache_phase: 2D grid (L in 4K, 16K, 32K) x (c in 4, 12) + (L=64K, c=4)
-    # 24 unique sessions (16 at 64K), 3 turns, tool_delay=1.5s -> directly maps L1 vs L2 vs recompute!
+    # 24 sessions with three turns each, or 16 with two turns at 64K. Tool delay is 1.5 s.
     if want("s4b_hicache_phase") or want("s4b_tool_delay_tiers"):
         for cond, cfg in tier_cfgs:
             if want("s4b_hicache_phase"):
@@ -327,8 +324,7 @@ def build_stage4b_jobs(
                     (65536, 4, 16, 2),
                 ]
                 for L, conc, nsess, nturns in grid:
-                    # Keep concurrency <= max_running_requests (~8 under mamba=40) via admission_limit=conc
-                    # (extra_buffer handles queued >8 inside SGLang cleanly with preemption/FCFS!)
+                    # The client concurrency limit can exceed the server running-request limit.
                     jobs.append(
                         TrialJob(
                             run_id=f"s4b-phase-L{L//1024}k-c{conc:02d}-{cond}-rep1",
@@ -355,7 +351,7 @@ def build_stage4b_jobs(
                         )
                     )
 
-            # 6. s4b_tool_delay_tiers: Directly revisits Track A's negative g=24 unique-prefix boundary!
+            # 6. s4b_tool_delay_tiers: Measure private prefixes with matched FIFO admission under each tier setting.
             # L=16K, 24 unique sessions, 4 turns, c=8, tool_delay in {0.5s, 2.0s, 6.0s} x n=3
             if want("s4b_tool_delay_tiers"):
                 for delay in (0.5, 2.0, 6.0):

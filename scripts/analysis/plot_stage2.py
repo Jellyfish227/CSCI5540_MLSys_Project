@@ -1,8 +1,7 @@
 """Plot Stage 2 controlled agent-workload sweeps from results/raw/stage2.jsonl.
 
-Reads only real measured rows. Produces one SVG summary figure per sweep
-comparing `reuse_off` versus `reuse_on_lpm` on TTFT (p50/p95), cache hit rate
-(against theoretical maximum), and throughput, and prints a summary table.
+Plot the two reuse modes on TTFT and compare measured reuse with ideal
+trace overlap. Print a separate summary of each sweep.
 """
 
 from __future__ import annotations
@@ -184,7 +183,7 @@ def render_sweep_svg(sweep: str, entries: list[dict]) -> str:
             )
 
     body1, y = _bars(
-        f"Stage 2 [{sweep}] — TTFT p50 (lower is better; from eligibility)",
+        f"Stage 2 [{sweep}] — Median TTFT from eligibility (lower is better)",
         ttft_items,
         34,
         1040,

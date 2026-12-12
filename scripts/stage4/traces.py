@@ -1,11 +1,7 @@
-"""Deterministic long-context (4K–64K) hybrid-attention agent trace generators for Stage 4.
+"""Generate deterministic Stage 4 traces directly from token IDs.
 
-Builds exact Qwen3.5 token-ID traces directly from a real Qwen3.5 vocabulary subset
-(excluding special/control/thinking tokens) so:
-1. Within-session and cross-session prefix matches are 100% exact at token-ID level.
-2. Shared prefixes and turn increments align cleanly to `--page-size 64` boundaries
-   (or intentionally split mid-edge in `branch_split` workloads).
-3. Generating 64K-token traces takes milliseconds instead of minutes.
+Validate common token prefixes within sessions and across groups. Mixed traces
+combine short and long sessions, while branch traces control the fork position.
 """
 
 from __future__ import annotations
@@ -145,7 +141,7 @@ def _verify_trace(
             if first[: len(gpref)] != gpref:
                 raise ValueError(f"Cross-session prefix mismatch g={gid} s={s.session_id}")
 
-    # Infinite-cache theoretical upper bound (ideal prefix trie over turn-major sequence).
+    # Reference overlap under turn-major replay with all prior prefixes retained.
     seen: list[tuple[int, ...]] = []
     total_prompt = 0
     total_shared = 0
@@ -303,7 +299,7 @@ def generate_mixed_depth_trace(
             )
         )
 
-    # Shallow noise sessions arrive across the deep agents' tool-delay windows
+    # Stagger short-session arrivals independently of the long sessions.
     base_gid = eff_deep_groups
     for k in range(num_shallow_sessions):
         s_idx = num_deep_sessions + k
@@ -311,7 +307,7 @@ def generate_mixed_depth_trace(
         tag = (vocab[(1000 + k * 23) % len(vocab)], vocab[(2000 + k * 37) % len(vocab)])
         gpref = _sample_tokens(rng, vocab, shallow_prefix_tokens, tag_ids=tag)
         group_prefixes[gid] = gpref
-        # Start shallow wave after t=0.5s (while deep agents are in Turn 0->1 tool delay!)
+        # The first short session starts 0.5 s after the replay begins.
         offset = 0.5 + (shallow_arrival_span_s * k / max(1, num_shallow_sessions))
         cur = gpref
         turn_specs = []

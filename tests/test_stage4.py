@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 import time
 import unittest
+from pathlib import Path
+from xml.etree import ElementTree
 
+from scripts.analysis.plot_stage4 import (
+    plot_stage4b_dual_pool,
+    plot_stage4b_hicache_phase,
+    plot_stage4b_mixed_depth,
+    plot_stage4c,
+)
 from scripts.stage4.common import ServerConfig, parse_log_window, parse_startup_log
 from scripts.stage4.replay import (
     FCFSAdmissionPolicy,
@@ -97,7 +106,47 @@ class Stage4Tests(unittest.TestCase):
         self.assertAlmostEqual(win["log_hit_rate"], 4096 / (4096 + 256), places=4)
         self.assertAlmostEqual(win["mamba_usage_max"], 0.90, places=4)
 
-    def test_hybrid_value_age_prioritizes_deep_and_bounds_starvation(self) -> None:
+    def test_stage4_plot_labels_follow_input_measurements(self) -> None:
+        def labels(path: Path) -> str:
+            return " ".join(ElementTree.parse(path).getroot().itertext())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out, ablation = Path(tmp) / "figure.svg", Path(tmp) / "ablation.svg"
+            ratio = dict(sweep="s4b_mamba_ratio", experiment_name="ratio_0.08", hit_rate=0.123,
+                         full_token_usage_max=0.35, mamba_usage_max=0.44, max_mamba_cache_size=19)
+            slots = dict(sweep="s4b_slot_thrashing", experiment_name="g04_m36_kv262k")
+            plot_stage4b_dual_pool([
+                ratio,
+                dict(slots, condition="l1_mamba_radix", hit_rate=0.32, theoretical_hit_rate=0.98,
+                     ttft_p50_s=0.4, full_token_usage_max=0.50),
+                dict(slots, condition="reuse_off", ttft_p50_s=0.8),
+            ], out)
+            self.assertIn("19 slots", labels(out))
+            self.assertIn("2.00× | KV 50%", labels(out))
+
+            rows = []
+            for sweep, name in [("s4b_hicache_phase", "L4k_c04_g24"), ("s4b_tool_delay_tiers", "g24_16k_d0p5")]:
+                data = dict(sweep=sweep, experiment_name=name)
+                rows.append(dict(data, condition="l1_only", ttft_p50_s=2.0))
+                rows.append(dict(data, condition="l1_l2_hicache", ttft_p50_s=0.5, hit_rate=0.375))
+            plot_stage4b_hicache_phase(rows, out)
+            self.assertIn("4.00× p50 · 37.5% Hit", labels(out))
+            self.assertIn("(4.0×)", labels(out))
+
+            mixed = dict(deep_ttft_p50_s=1.5, deep_hit_rate=0.25, ttft_p50_s=4.0,
+                         hit_rate=0.7, queue_wait_max_s=3.0)
+            plot_stage4b_mixed_depth([
+                dict(mixed, sweep="s4b_mixed_depth", experiment_name="deep8_16k_shallow00_1k"),
+            ], out)
+            self.assertIn("1500ms", labels(out))
+            plot_stage4c([
+                dict(mixed, sweep="comparison", scenario="mixed_depth_1k_16k", condition="fcfs_proxy_l1"),
+                dict(mixed, sweep="ablation", condition="hybrid_value_age_cap8p0"),
+            ], out, ablation)
+            self.assertIn("1500ms (25.0%)", labels(out))
+            self.assertIn("3.00 s", labels(ablation))
+
+    def test_hybrid_value_age_prioritizes_deep_and_promotes_overdue_turns(self) -> None:
         loop = asyncio.new_event_loop()
         try:
             pol = HybridValueAgeAdmissionPolicy(age_cap_s=5.0, recent_window=4, depth_weighting=True)
@@ -113,11 +162,11 @@ class Stage4Tests(unittest.TestCase):
                 PendingTurn(t_shallow_hot, t_eligible=1.6, seq_no=2, future=loop.create_future()),
                 PendingTurn(t_deep_hot, t_eligible=1.7, seq_no=3, future=loop.create_future()),
             ]
-            # At now=2.0: neither overdue; both hot, deep 16K must beat shallow 1K despite slightly older timestamp!
+            # Both prefixes are recent and no turn is overdue. Depth breaks the tie.
             idx = pol.select_index(ready, now=2.0)
             self.assertEqual(idx, 2)
 
-            # At now=6.0: t_shallow_old waited 5.5s >= 5.0s -> starvation guard MUST preempt!
+            # A shallow turn waiting 5.5 s gets the next available slot.
             idx2 = pol.select_index(ready, now=6.0)
             self.assertEqual(idx2, 0)
             self.assertEqual(pol.age_cap_admissions, 1)

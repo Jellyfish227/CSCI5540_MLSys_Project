@@ -7,7 +7,8 @@ from collections import Counter
 from pathlib import Path
 from statistics import mean
 
-from scripts.analysis.archive import ARCHIVE, ROOT, export_csv, load_archive
+from scripts.analysis.archive import ARCHIVE, ROOT, export_csv, load_archive, verify_files
+from scripts.analysis.build_final_html_report import OUT_HTML, render_html
 from scripts.analysis.paper_data import OUT, render
 from scripts.stage1.common import iter_pairs
 from scripts.stage2.common import build_stage2_matrix
@@ -50,10 +51,20 @@ class SubmissionTests(unittest.TestCase):
             export_csv(self.rows, target)
             self.assertEqual(target.read_bytes(), (ARCHIVE / "runs.csv").read_bytes())
         self.assertEqual(render(self.data), OUT.read_text(encoding="utf-8"))
-        for name in ["final_report.html", "final_report_cn.html"]:
-            body = (ROOT / "report" / name).read_text(encoding="utf-8")
-            embedded, _ = json.JSONDecoder().raw_decode(body.split("const DATA = ", 1)[1])
-            self.assertEqual(embedded["raw"], self.rows)
+        body = OUT_HTML.read_text(encoding="utf-8")
+        self.assertEqual(body, render_html(self.data))
+        embedded, _ = json.JSONDecoder().raw_decode(body.split("const DATA = ", 1)[1])
+        self.assertEqual(embedded, self.data)
+
+    def test_manifest_covers_both_data_sets(self):
+        verify_files()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "archive").mkdir()
+            (root / "archive/test.json").write_text("{}")
+            (root / "SHA256SUMS").write_text("0" * 64 + "  archive/test.json\n")
+            with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+                verify_files(root)
 
     def test_hybrid_policy_means_and_paired_tail_direction(self):
         with (ARCHIVE / "runs.csv").open(encoding="utf-8") as file:

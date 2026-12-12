@@ -340,9 +340,7 @@ def generate_agent_trace(
             # the appended suffix, insert an explicit delimiter block so the
             # previous turn's token IDs stay an exact prefix.
             if t == 0 and base_prefix_ids and prompt_ids[: len(base_prefix_ids)] != base_prefix_ids:
-                # Re-encode with explicit newline separator and trim trailing
-                # boundary token from group_prefix_ids only if needed? No —
-                # keep group_prefix_ids exact by inserting a double newline.
+                # Separate the suffix and re-encode without trimming the shared prefix.
                 prompt = base_prefix_text + "\n\n" + prompt[len(base_prefix_text) :]
                 prompt_ids = tuple(_encode(tokenizer_encode, prompt))
             elif t > 0:

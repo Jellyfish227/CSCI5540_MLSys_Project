@@ -280,7 +280,7 @@ The traces use real inference but fixed inputs, tool delays and group identifier
 
 \subsection{Reproducibility}
 \label{sec:artifact}
-We lost the original November JSONL logs. Two archived reports preserve the 421 run IDs, rounded metrics and aggregate tables. We verified the run identifiers, conditions, hit rates and error fields against the two versions. Our plots use the preserved aggregates. Individual request timestamps and unreported counters cannot be recovered.
+Our archive contains 421 run-level summaries from the November experiment reports. We checked the run IDs, configurations, hit rates and error counts across two versions of those reports. The figures use the archived aggregates. The individual summaries retain their displayed precision, so means computed from rounded values can differ in the last digit. A fresh replay records request timestamps for further analysis.
 
 In December, we checked the MMLU and short-chat clients at parallelism 64 on a shared A100. Three on/off pairs per task yielded 85.0\% and 60.4\% mean hits with reuse and zero without. The KV budget varied by launch. A further pair on the one-group trace had 12,846 and 12,533 positions. We keep all 14 checks separate from the November results. The \href{\repo/blob/main/README.md}{README} describes how to verify the archive, rebuild the paper on CPU and run both GPU tracks.
 

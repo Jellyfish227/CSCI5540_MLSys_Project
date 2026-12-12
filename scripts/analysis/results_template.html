@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prefix Caching for Multi-Agent Workloads · Experimental Results</title>
+<style>
+:root { --ink:#172e2a; --grey:#4f655f; --teal:#006454; --clay:#ae4a20; --line:#d5dfd9; --light:#eaf3ee }
+* { box-sizing:border-box }
+body { background:#fafaf6; color:var(--ink); font:16px/1.5 system-ui,sans-serif; margin:0; font-variant-numeric:tabular-nums }
+main { max-width:1180px; margin:auto; padding:0 4% 40px }
+nav,.controls,.top { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+nav,.top { justify-content:space-between }
+nav { border-top:5px solid var(--teal); padding:18px 0; border-bottom:1px solid var(--line) }
+a,.accent { color:var(--teal) }
+nav a { font-size:14px; font-weight:600; text-underline-offset:4px }
+.tag { font:600 12px/1.6 ui-monospace,monospace; letter-spacing:.11em; text-transform:uppercase; color:var(--teal) }
+h1,h2 { font:normal clamp(32px,4.25vw,54px)/1.12 Georgia,serif; letter-spacing:-.025em; margin:32px 0 8px }
+h2 { font-size:clamp(26px,2.8vw,36px); margin:0 }
+p { color:var(--grey); max-width:91ch; margin:8px 0 20px }
+section { border-top:2px solid var(--ink); padding-top:18px; margin-top:34px }
+button,input,select { border:1px solid #8da69a; font:inherit; font-size:14px; border-radius:5px; color:var(--ink); background:white; padding:9px 12px; max-width:100%; min-height:40px }
+select,button { cursor:pointer }
+button[aria-pressed=true],button:hover { color:white; background:var(--teal); border-color:var(--teal) }
+:focus-visible { outline:3px solid var(--clay); outline-offset:3px }
+.controls { gap:8px; margin:18px 0 }
+[hidden] { display:none }
+input { flex:1; min-width:min(235px,100%) }
+.scroll { overflow-x:auto; border-block:1px solid #afc3b9; background:#fff }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:14px }
+th,td { padding:12px; border-bottom:1px solid var(--line) }
+thead th { color:var(--grey); font-size:13px; background:#f3f6f3; white-space:nowrap }
+tr:last-child td,tr:last-child th { border-bottom:none }
+tr:hover { background:var(--light) }
+#chart { text-align:right; min-width:730px }
+#chart th:first-child { text-align:left }
+#chart td:nth-child(3),#chart th:nth-child(3) { color:var(--teal) }
+#chart td:nth-child(4),#chart th:nth-child(4),.error { color:var(--clay) }
+#chart th:nth-child(2) { width:42%; text-align:left }
+.scale { display:flex; justify-content:space-between; font-weight:400 }
+.track { position:relative; height:21px; background:repeating-linear-gradient(90deg,#d6e3dc 0 1px,transparent 1px 25%); border-right:1px solid #d6e3dc }
+.track i { display:block; height:8px; background:var(--teal); border-radius:0 2px 2px 0 }
+.track i+i { background:var(--clay); margin-top:4px }
+#note { font-size:14px; margin-top:14px }
+#records { max-height:590px; margin-bottom:14px }
+#records table { font-size:13px; min-width:930px }
+#records thead th { position:sticky; top:0; z-index:1 }
+#records td:first-child { overflow-wrap:anywhere; font-family:ui-monospace,monospace; width:30% }
+#records td:nth-child(3) { width:32% }
+#records td:nth-child(4),#records td:nth-child(5) { text-align:right }
+#count { color:var(--teal); font-size:14px; font-weight:600 }
+footer { font-size:13px; color:var(--grey) }
+@media(max-width:690px) {
+  main { padding-inline:16px }
+  .controls>* { flex-grow:1 }
+  #chart th:first-child,#chart tbody th { position:sticky; left:0; background:white; z-index:1; width:125px; white-space:normal; border-right:1px solid var(--line) }
+  th,td { padding:9px }
+  .scroll::before { content:"Scroll right for more columns →"; display:block; padding:8px 10px; color:var(--grey); font-size:12px; position:sticky; left:0 }
+}
+</style>
+</head>
+<body>
+<main>
+<nav><span class="tag">CUHK &nbsp; / &nbsp; CSCI5540 &nbsp; / &nbsp; Group 7</span><a href="#index">Search all trials ↓</a></nav>
+<h1>Prefix Caching for Multi-Agent Workloads</h1>
+<p>Experimental results · November 2026 · One NVIDIA A100 PCIe 80 GB per trial</p>
+<noscript>Enable JavaScript for interactive comparisons or open results/archive/runs.csv from the source archive.</noscript>
+<section aria-labelledby="title">
+<div class="top">
+<h2 id="title">Selected comparisons</h2>
+<select id="study" aria-label="Experiment">
+<option value="1">1 · Baseline workloads</option>
+<option value="2">2 · Working set</option>
+<option value="3">3 · Admission policies</option>
+<option value="4A">4A · Continuation probes</option>
+<option value="4B">4B · Tool delays</option>
+<option value="4C" selected>4C · Seven configurations</option>
+</select>
+</div>
+<div id="scenarios" class="controls" role="group" aria-label="Workload">
+<button value="hicache_unique_g24" aria-pressed="true">Private 16K</button>
+<button value="boundary_short_unique" aria-pressed="false">Private 2K</button>
+<button value="slot_thrash_g12" aria-pressed="false">Shared 8K</button>
+<button value="mixed_depth_1k_16k" aria-pressed="false">Mixed 1K and 16K</button>
+</div>
+<p id="details" aria-live="polite"></p>
+<div class="scroll" role="region" aria-label="Comparison values" tabindex="0">
+<table id="chart" aria-labelledby="title" aria-describedby="details note"><thead></thead><tbody></tbody></table>
+</div>
+<p id="note"></p>
+</section>
+<section id="index" aria-labelledby="trials">
+<div class="top"><h2 id="trials">Trial index</h2><output id="count" aria-live="polite"></output></div>
+<p>Search run IDs, conditions, workload names and measurements. Trials with out-of-memory errors retain their partial measurements. We exclude these trials from performance gains.</p>
+<div class="controls">
+<input id="query" type="search" aria-label="Search trials" placeholder="Search trials, e.g. prefix_age">
+<select id="stage" aria-label="Filter by stage"><option value="">All stages</option></select>
+<select id="status" aria-label="Filter by status">
+<option value="">All records</option><option value="failed">Warnings or errors</option>
+<option value="complete">No warnings or errors</option><option value="probe">Probes only</option>
+</select>
+<button id="clear">Reset</button>
+</div>
+<div id="records" class="scroll" role="region" aria-label="Matching trial summaries" tabindex="0">
+<table aria-labelledby="trials">
+<thead><tr><th>Run ID</th><th>Stage</th><th>Recorded measurements</th><th>Hit %</th><th>Errors</th><th>Pool</th><th>Status</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<footer>TTFT measures time to first token. Hit % is the recorded prefix hit rate. For probes it refers to the last sibling or the post-pressure continuation. M/K records peak recurrent and KV usage. A dash indicates an unavailable value. Trial summaries retain their displayed precision, so averages can differ slightly from the archived aggregates above.</footer>
+</section>
+</main>
+<script>
+"use strict";
+const DATA = __ARCHIVE__;
+const byId = id => document.getElementById(id);
+const seconds = ms => ms / 1000;
+const fmt = (value, digits=2) => value == null ? "–" : value.toFixed(digits);
+const pct = value => value == null ? "–" : fmt(value,1) + "%";
+const policies = {
+  reuse_off:"Reuse off", reuse_on_fcfs_proxy:"FIFO", reuse_on_prefix_age:"Prefix-Age",
+  fcfs_proxy_l1:"FIFO · L1", prefix_age_l1:"Prefix-Age · L1", hybrid_value_age_l1:"Depth · L1",
+  stock_l1_direct:"Direct L1", stock_hicache_direct:"Direct HiCache", hybrid_value_age_hicache:"Depth · HiCache"
+};
+const cases = {
+  hicache_unique_g24:"24 private 16K histories, four turns and a two-second tool delay.",
+  boundary_short_unique:"24 private 2K histories, two turns and a 1.5-second tool delay.",
+  slot_thrash_g12:"32 sessions share 12 groups of 8K prefixes.",
+  mixed_depth_1k_16k:"Eight sessions with 16K histories run alongside 48 short arrivals. The chart includes both classes."
+};
+const times = ["TTFT (s)", "p50", "p95", "Hit rate", "Req/s"];
+function comparison(stage, scenario) {
+  switch (stage) {
+    case "1":
+      return {
+        title:"Throughput at parallelism 64",
+        details:"Adapted reproductions on Llama-2-7B. Each workload has three paired trials. Higher throughput is better.",
+        headers:["Workload", "Programs/s", "Reuse off", "Reuse on", "On hit rate", "Speedup"],
+        rows:DATA.stage1.filter(r => r.parallel === 64).map(r =>
+          [r.short_label, r.off_pps_mean, r.on_pps_mean, pct(r.on_hit_pct), fmt(r.speedup)+"×"]),
+        note:"The reuse-on setting uses longest-prefix-match scheduling. Disabling the cache also changes scheduling. Speedup divides mean throughput with reuse by mean throughput without it."
+      };
+    case "2":
+      return {
+        title:"How many prefixes fit?",
+        details:"24 sessions, 1,536-token prefixes and a budget of 12,846 KV tokens. More groups increase the number of distinct prefixes.",
+        headers:["Prefix groups", ...times],
+        rows:DATA.stage2.cache_pressure_workset.map(r =>
+          [r.short.split("=")[1], seconds(r.on_t50_mean), seconds(r.on_t95_mean), pct(r.on_hit_mean), fmt(r.on_rps)]),
+        note:"Reuse enabled, five requests in flight. Each p50 and p95 is a mean of three per-run percentiles."
+      };
+    case "3":
+      return {
+        title:"Admission under cache pressure",
+        details:"12 prefix groups share 12,846 KV tokens. FIFO and Prefix-Age each allow five requests in flight.",
+        headers:["Policy", ...times],
+        rows:DATA.stage3.comparison.workset_g12_m024.filter(r => !r.oom_runs).map(r =>
+          [policies[r.condition], seconds(r.t50_mean), seconds(r.t95_mean), pct(r.hit_mean), fmt(r.rps_mean)]),
+        note:"Means across three trials. Direct longest-prefix-match scheduling ran out of memory in two of three trials. See the trial index for all three records."
+      };
+    case "4A":
+      return {
+        title:"Single continuations after pressure",
+        details:"Qwen3.5-9B with HiCache. Each prefix length has one probe with a cold request, a resident L1 hit and a continuation after cache pressure.",
+        headers:["Prefix", "TTFT (s)", "Cold", "After pressure", "L1 (s)", "Post hit rate"],
+        rows:DATA.stage4a.curve.map(r =>
+          [r.label, seconds(r.recompute_ms), seconds(r.l2_ms), fmt(seconds(r.l1_ms)), pct(r.l2_hit_pct)]),
+        note:"The post-pressure time includes all work through the first token. It cannot isolate the time spent transferring data from host memory."
+      };
+    case "4B":
+      return {
+        title:"Host memory across tool delays",
+        details:"24 distinct 16K histories. The client uses the same FIFO admission limit of eight for both cache configurations.",
+        headers:["Tool delay", "p50 TTFT (s)", "L1", "HiCache", "HiCache hits", "HiCache req/s"],
+        rows:DATA.stage4b.tool_delay_tiers.map(r =>
+          [r.label, seconds(r.l1_p50_ms), seconds(r.hi_p50_ms), pct(r.hi_hit_pct), fmt(r.hi_rps)]),
+        note:"Mean of three per-run medians. TTFT starts when a request is ready, so it excludes the tool delay. Throughput includes the pauses."
+      };
+    case "4C":
+      return {
+        title:"Time to first token",
+        details:cases[scenario]+" Each column reports the mean across three runs. Lower p50 and p95 indicate shorter waits.",
+        headers:["Configuration", ...times],
+        rows:DATA.stage4c.comparison[scenario].map(r =>
+          [policies[r.condition], seconds(r.p50_mean), seconds(r.p95_mean), pct(r.hit_mean), fmt(r.rps_mean)]),
+        note:"TTFT includes gateway waiting. Direct dispatch leaves admission to the server. The gateway limits concurrency to six requests, so comparing Depth with direct HiCache changes both order and concurrency."
+      };
+  }
+}
+function cell(row, content, tag="td") {
+  const el = document.createElement(tag);
+  el.textContent = content ?? "–";
+  row.append(el);
+  return el;
+}
+function draw() {
+  const stage = byId("study").value;
+  const scenario = document.querySelector("#scenarios [aria-pressed=true]").value;
+  byId("scenarios").hidden = stage !== "4C";
+  const view = comparison(stage,scenario);
+  for (const key of ["title","details","note"]) byId(key).textContent = view[key];
+  const table = byId("chart");
+  const body = table.tBodies[0];
+  table.tHead.replaceChildren();
+  body.replaceChildren();
+  const head = table.tHead.insertRow();
+  const max = Math.ceil(Math.max(...view.rows.flatMap(row => row.slice(1,3))));
+  for (const [i,label] of view.headers.entries()) {
+    const th = cell(head,label,"th");
+    if (i === 1) {
+      const axis = document.createElement("div");
+      axis.className = "scale";
+      for (const text of ["0", label, max]) cell(axis,text,"span");
+      th.replaceChildren(axis);
+    }
+  }
+  for (const [name,a,b,...values] of view.rows) {
+    const row = body.insertRow();
+    cell(row,name,"th").scope = "row";
+    const track = cell(cell(row,""),"","div");
+    track.className = "track";
+    track.setAttribute("aria-hidden","true");
+    for (const v of [a,b]) {
+      cell(track,"","i").style.width = (100*v/max) + "%";
+      cell(row,fmt(v));
+    }
+    for (const v of values) cell(row,v);
+  }
+}
+byId("study").onchange = draw;
+for (const button of byId("scenarios").children) {
+  button.onclick = () => {
+    for (const item of byId("scenarios").children) item.setAttribute("aria-pressed",String(item === button));
+    draw();
+  };
+}
+const stageFilter = byId("stage"), statusFilter = byId("status"), query = byId("query");
+for (const stage of new Set(DATA.raw.map(r => r.stage))) stageFilter.add(new Option("Stage "+stage,stage));
+const trials = DATA.raw.map(r => {
+  const tr = document.querySelector("#records tbody").insertRow();
+  const failed = r.errors > 0 || r.status.startsWith("warn");
+  for (const v of [r.run_id,r.stage,r.metric_main,r.hit_pct,r.errors,r.pool,r.status]) cell(tr,v);
+  if (failed) tr.lastChild.className = "error";
+  return {tr, failed, stage:r.stage, status:r.status, text:Object.values(r).join(" ").toLowerCase()};
+});
+function filter() {
+  const terms = query.value.trim().toLowerCase().split(/\s+/);
+  const mode = statusFilter.value;
+  let matches = 0;
+  for (const t of trials) {
+    t.tr.hidden = (stageFilter.value && t.stage !== stageFilter.value) ||
+      (mode === "failed" && !t.failed) || (mode === "complete" && t.failed) ||
+      (mode === "probe" && t.status !== "probe") || !terms.every(s => t.text.includes(s));
+    if (!t.tr.hidden) matches++;
+  }
+  byId("count").textContent = matches+" of "+trials.length+" records";
+  byId("records").scrollTop = 0;
+}
+for (const field of [stageFilter,statusFilter,query]) field.oninput = filter;
+byId("clear").onclick = () => {
+  stageFilter.value = statusFilter.value = query.value = "";
+  filter();
+};
+draw();
+filter();
+</script>
+</body>
+</html>

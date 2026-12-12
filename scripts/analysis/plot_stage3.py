@@ -1,4 +1,4 @@
-"""Plot Stage 3 four-way admission comparison and age-cap fairness ablation.
+"""Plot Stage 3 four-way admission comparison and age-threshold ablation.
 
 Reads only real measured rows from results/raw/stage3.jsonl.
 """
@@ -131,7 +131,7 @@ def plot_stage3(jsonl_path: Path, out_dir: Path) -> list[Path]:
                     }
                 )
 
-        b1, y = _bars("Stage 3 — TTFT p50 (ms, lower is better; includes proxy wait)", ttft_items, 34, 1080)
+        b1, y = _bars("Stage 3 — TTFT p50 (ms, includes gateway wait)", ttft_items, 34, 1080)
         b2, bottom = _bars("Stage 3 — Achieved RadixCache Hit Rate (%)", hit_items, y + 18, 1080)
         svg = (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="{bottom + 36}">'
@@ -152,7 +152,7 @@ def plot_stage3(jsonl_path: Path, out_dir: Path) -> list[Path]:
             grouped_abl[cap_label].append(r)
 
         hit_items, wait_items = [], []
-        print("\n=== Stage 3 Age-Cap Fairness Ablation ===")
+        print("\n=== Stage 3 Age-Threshold Ablation ===")
         for cap_label in caps:
             grp = grouped_abl[cap_label]
             t50 = _mean([r.get("ttft_p50_s") for r in grp])
@@ -182,8 +182,8 @@ def plot_stage3(jsonl_path: Path, out_dir: Path) -> list[Path]:
                 }
             )
 
-        b1, y = _bars("Stage 3 Age-Cap Ablation — Achieved Hit Rate (%)", hit_items, 34, 1080)
-        b2, bottom = _bars("Stage 3 Age-Cap Ablation — Max Queue Wait (s, fairness cost)", wait_items, y + 18, 1080)
+        b1, y = _bars("Stage 3 Age-Threshold Ablation — Achieved Hit Rate (%)", hit_items, 34, 1080)
+        b2, bottom = _bars("Stage 3 Age-Threshold Ablation — Mean per-run maximum queue wait (s)", wait_items, y + 18, 1080)
         svg = (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="{bottom + 36}">'
             f'<rect width="100%" height="100%" fill="white"/>{b1}{b2}</svg>'

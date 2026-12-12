@@ -1,14 +1,9 @@
-"""Stage 4C Evaluation & Ablation Runner: Hybrid Value-Aware Admission + HiCache Coordination.
+"""Compare seven serving configurations on four workloads in Stage 4C.
 
-Evaluates controlled baselines on the concrete bottlenecks diagnosed in Stage 4B:
-1. `mixed_depth_1k_16k`: 8 deep 16K agents (4t) + 48 shallow 1K noise sessions on tight Mamba pool (36 slots).
-2. `slot_thrash_g12`: 32 sessions, 12 prefix groups (8K, 4t) on tight Mamba pool (36 slots).
-3. `hicache_unique_g24`: 24 unique 16K agents (4t, d=2.0s) revisiting Track A's zero-sharing boundary.
-4. `boundary_short_unique`: 24 unique short 2K sessions (2t, d=1.5s) — honest boundary case.
-
-Plus fairness & mechanism ablations on `mixed_depth_1k_16k`:
-- `age_cap_s` Pareto sweep: {2.0, 5.0, 8.0, 15.0, None}
-- `depth_weighting` ablation: False (Track A depth-blind `prefix_age`) vs True (`hybrid_value_age`).
+Each comparison uses the same seed across configurations for a given repeat.
+On the mixed workload, separate ablations vary the age threshold and switch
+depth weighting off at eight seconds. The ablations use a different seed
+series from the seven-policy comparison.
 """
 
 from __future__ import annotations
@@ -77,7 +72,7 @@ def build_stage4c_jobs(
     def want(sw: str) -> bool:
         return sweeps is None or sw in sweeps
 
-    # Shared server configs (minimizes server boots via config grouping!)
+    # Group jobs by server configuration.
     cfg_off_36 = ServerConfig(
         model_path=model_path,
         port=port,
@@ -118,7 +113,7 @@ def build_stage4c_jobs(
         enable_hierarchical_cache=True,
         hicache_io_backend="direct",
         hicache_write_policy="write_through",
-        hicache_ratio=3.0,  # ~24 GB Host KV + ~108 Host Mamba slots
+        hicache_ratio=3.0,
     )
 
     scenarios: dict[str, tuple[str, dict[str, Any], int, int]] = {
@@ -189,7 +184,6 @@ def build_stage4c_jobs(
         ),
     }
 
-    # Group by server config so we need ONLY 3 server boots for ALL of Stage 4C!
     # Boot 1: cfg_off_36 (reuse_off across all 4 scenarios)
     if want("comparison"):
         for sc, (tkind, tkw, alim, rwin) in scenarios.items():
@@ -213,7 +207,7 @@ def build_stage4c_jobs(
                     )
                 )
 
-    # Boot 2: cfg_l1_36 (stock_l1_direct, fcfs_proxy, prefix_age_l1, hybrid_value_age_l1 + ablation!)
+    # Boot 2: cfg_l1_36 (stock_l1_direct, fcfs_proxy, prefix_age_l1, hybrid_value_age_l1 + ablation)
     if want("comparison"):
         for sc, (tkind, tkw, alim, rwin) in scenarios.items():
             l1_conds = [
