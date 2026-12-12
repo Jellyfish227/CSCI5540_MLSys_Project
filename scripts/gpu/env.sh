@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo "Run this script from Bash." >&2
+  return 2
+fi
 # Source this file to activate the repo-local SGLang v0.1.5 environment with
 # all caches, models, and temporary files confined inside this repository.
 # Usage: source scripts/gpu/env.sh

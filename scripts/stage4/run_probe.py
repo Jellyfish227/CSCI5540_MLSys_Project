@@ -8,6 +8,7 @@ Empirically verifies on real hardware before launching Stage 4B sweeps:
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -19,6 +20,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.stage4.common import (
     DEFAULT_MODEL_PATH,
+    DEFAULT_QWEN35_SHA,
     ModernSGLangServer,
     ServerConfig,
     get_sglang_version,
@@ -51,6 +53,10 @@ def _send(base_url: str, ids: list[int], max_new: int = 16) -> dict:
 
 
 def _append_row(row: dict) -> None:
+    row.update(
+        model_revision=DEFAULT_QWEN35_SHA, tokenizer_revision=DEFAULT_QWEN35_SHA,
+        precision="bfloat16", faithful=False, adaptation_reasons=["Hybrid-model extension with Qwen3.5-9B"],
+    )
     OUT_JSONL.parent.mkdir(parents=True, exist_ok=True)
     with OUT_JSONL.open("a", encoding="utf-8") as fout:
         fout.write(json.dumps(row, ensure_ascii=True) + "\n")
@@ -58,7 +64,7 @@ def _append_row(row: dict) -> None:
 
 def run_probe() -> None:
     if OUT_JSONL.exists():
-        OUT_JSONL.unlink()
+        raise FileExistsError(f"Move {OUT_JSONL} aside before starting a new probe.")
     gpu = probe_gpu_info()
     sg_ver = get_sglang_version()
     print(f"Stage 4A Probe | sglang={sg_ver} | gpu={gpu}")
@@ -101,7 +107,7 @@ def run_probe() -> None:
             "page_size": 64,
             "sglang_version": sg_ver,
             "gpu": gpu,
-            "startup": info_hi,
+            "startup": info_hi, "server_command": " ".join(cfg_hi.build_argv()),
             "siblings": split_results,
         })
 
@@ -141,7 +147,7 @@ def run_probe() -> None:
                 "prompt_len_eval": L + 128,
                 "sglang_version": sg_ver,
                 "gpu": gpu,
-                "startup": info_hi,
+                "startup": info_hi, "server_command": " ".join(cfg_hi.build_argv()),
                 "turn0_cold": r_cold,
                 "l1_hit": r_l1,
                 "l2_reload": r_l2,
@@ -189,7 +195,7 @@ def run_probe() -> None:
             "page_size": 1,
             "sglang_version": sg_ver,
             "gpu": gpu,
-            "startup": info_v1,
+            "startup": info_v1, "server_command": " ".join(cfg_v1.build_argv()),
             "siblings": split_v1,
             "multiturn_t0": r_mt0,
             "multiturn_t1": r_mt1,
@@ -201,4 +207,5 @@ def run_probe() -> None:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
     run_probe()

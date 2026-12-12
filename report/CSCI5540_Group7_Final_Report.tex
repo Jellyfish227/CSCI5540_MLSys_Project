@@ -1,0 +1,208 @@
+\documentclass[sigplan,10pt,nonacm]{acmart}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\settopmatter{printfolios=true,printacmref=false,printccs=false}
+\citestyle{acmnumeric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{navy}{HTML}{163C60}
+\definecolor{teal}{HTML}{00685F}
+\definecolor{rust}{HTML}{A34318}
+\definecolor{muted}{HTML}{495B6A}
+\pdfstringdefDisableCommands{\def\quad{ }}
+\hypersetup{colorlinks=true,linkcolor=navy,citecolor=teal,urlcolor=teal}
+\newcommand{\repo}{https://github.com/Jellyfish227/CSCI5540_MLSys_Project}
+\newcommand{\codebase}{\href{\repo}{\textsf{https://github.com/Jellyfish227/CSCI5540\_MLSys\_Project}}}
+\newcommand{\eghead}[1]{\par\noindent\textbf{#1.}\enspace}
+\newcommand{\plotseries}[2]{\edef\renderline{\noexpand\addplot[#1] coordinates {#2};}\renderline}
+\pgfplotsset{measured/.style={width=\linewidth,height=4.3cm,xmin=-.12,xmax=3.12,
+xtick={0,1,2,3},axis lines=left,axis line style={black!55},tick align=outside,
+tick style={black!45},ymajorgrids,grid style={black!12},tick label style={font=\small},
+label style={font=\small},legend style={draw=none,cells={anchor=west},font=\small,
+at={(.5,1.03)},anchor=south,inner sep=1pt},legend columns=-1,
+legend cell align=left,every axis plot/.append style={line width=1pt,mark size=2.3pt}}}
+\newcommand{\tabsetup}{\small\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}}
+\newcommand{\service}{\textsc{Depth}}
+\input{paper/data}
+\begin{document}
+\title{When Do Agent Prefixes Survive a Tool Call?}
+\subtitle{A Study of RadixAttention and Hybrid State Caching in SGLang}
+\author{Ge Ziang\quad Xiong Xinzhuang\quad Ye Sing Sen\quad Yu Ching Hei\quad Zhou Zebang}
+\affiliation{\institution{Group 7 \quad CSCI5540 Machine Learning Systems \quad The Chinese University of Hong Kong, Fall 2026}\city{}\country{}}
+\begin{abstract}
+A multi-turn agent often sends the same prompt back to a language model after a tool returns. How much computation will the server actually reuse? We reproduce prefix caching in an early version of SGLang and study the same question on a hybrid model with separate key--value (KV) and recurrent-state pools. Across 421 recorded trials and probes on an A100, three observations matter for serving. First, long output generation can hide substantial prefix reuse. Second, a hybrid workload reaches zero hits while peak reported KV use is only 21\%. Third, host memory can restore reuse across long pauses, yet an admission queue may improve the median at the expense of the tail. We implement a replay harness and two gateway policies, measure waiting from request eligibility, and identify when direct submission is preferable.
+\end{abstract}
+\maketitle
+\pagestyle{plain}
+\raggedbottom
+\section{Introduction}
+Consider an agent that sends a 16K-token history, asks a search service for a result, and returns two seconds later. The second prompt contains almost all of the first. During those two seconds, other agents have submitted work, the server has admitted new requests, and the memory occupied by the history may have changed owners. A high degree of text overlap says little about how quickly the agent receives its next token.
+
+The gap can be large even within a single workload. For 24 agents with distinct 16K histories, a six-request gateway feeding a GPU-only cache saw no reuse and a 30.11\,s median time to first token (TTFT). Sending those turns directly to the same engine raised the hit rate to 61.2\% and cut the median to 1.47\,s. The 95th percentile rose from 34.47 to 49.09\,s. A measurement that starts when the gateway releases a turn would conceal part of this trade-off.
+
+Our starting point is RadixAttention in SGLang~\cite{sglang}. It stores the state of earlier requests along paths in a radix tree. A later request can reuse the path that matches its initial tokens. For a conventional Transformer, a longer stored path typically consumes more KV memory. Modern hybrid models introduce another requirement. To resume a recurrent layer after a particular prefix, the server needs a checkpoint at a usable position. A long path in the KV pool alone does not establish that the model can resume there.
+
+We study two concrete stacks. Track A couples Llama-2-7B-Chat to SGLang v0.1.5. Track B couples Qwen3.5-9B to SGLang 0.5.10.post1. We vary one serving decision within a stack wherever possible. Because the stacks differ in model, engine and precision, comparing their absolute latencies would confound several changes.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=.086cm,y=.61cm,font=\small]
+\foreach \v in {0,10,20,30,40,50} {
+  \draw[black!15] (\v,-.55)--(\v,3.5);
+  \node[below] at (\v,-.55) {\v};
+}
+\node[anchor=east] at (0,3) {FIFO, L1};
+\node[anchor=east] at (0,2) {Direct, L1};
+\node[anchor=east] at (0,1) {Direct, HiCache};
+\node[anchor=east] at (0,0) {Depth, HiCache};
+\latencyMarks
+\node[below] at (25,-1.12) {Seconds to first token};
+\fill[teal] (0,4.0) circle(2.25pt);
+\node[anchor=west] at (1,4.0) {Median};
+\fill[rust] (25,4.0) ++(-2pt,-2pt) rectangle ++(4pt,4pt);
+\node[anchor=west] at (26,4.0) {95th percentile};
+\end{tikzpicture}
+\caption{The same 24 agents, four ways to serve them. Each mark averages three runs with 16K private prefixes and two-second tool calls. A low median can coexist with long waits for a minority of requests.}
+\Description{Direct GPU scheduling has the fastest median and the slowest 95th percentile. With host memory, the gateway reduces the latter from 32.77 to 29.08 seconds.}
+\label{fig:motivation}
+\end{figure}
+
+\eghead{Choosing an objective}
+Figure~\ref{fig:motivation} shows the choice facing a service operator. Direct GPU dispatch gives the fastest typical response. With host memory and a limit on admission, the same server delivers a slower typical response but saves about 20 seconds at the 95th percentile. This matters for an agent whose next action depends on multiple calls. One slow reply can delay the entire workflow.
+
+\eghead{Contributions}
+We contribute a replay harness that verifies shared tokens and releases dependent requests after a controlled delay. We implement a gateway that orders ready turns by recent prefix use, then extend it with prompt depth as a proxy for the value of a checkpoint. Both operate outside the serving engine. Finally, we evaluate the interaction between admission, cache capacity and host memory. Our most useful negative result is that the depth preference has little measurable benefit in the mixed workload at the default threshold. The largest improvements occur when a different storage tier keeps a prefix available.
+
+\eghead{Artifact}
+Source code, instructions and archived measurements are available at the following Git repository (Section~\ref{sec:artifact}).
+\par\smallskip\noindent\codebase
+\clearpage
+
+\section{What makes a prefix reusable?}
+\label{sec:background}
+\subsection{Token storage and recurrent checkpoints}
+A decoder attending to past tokens reads keys and values for each retained position. PagedAttention~\cite{paged} manages KV storage in blocks, reducing the need for contiguous allocation. RadixAttention~\cite{sglang} exploits a different property. Requests that start with the same token sequence can share the corresponding computation. Branches represent different continuations, so common instructions need only one resident path. A longest-prefix-match (LPM) scheduler can favor requests that match long paths.
+
+For a model with $N$ full-attention layers, $H$ KV heads per layer, head dimension $d$ and $b$ bytes per element, the KV storage per token is
+\begin{equation}
+    B_{\mathrm{KV}}=2NHdb .
+    \label{eq:kv}
+\end{equation}
+The factor of two counts the key and the value. In the Llama configuration~\cite{llama}, $N=32$, $H=32$, $d=128$ and $b=2$, giving 512\,KiB per token. In the Qwen configuration~\cite{qwen}, eight full-attention layers with four KV heads of dimension 256 at two bytes give 32\,KiB. The remaining 24 layers use Gated DeltaNet. This is a $16\times$ reduction in the token-dependent KV component. Total serving memory also includes model weights, activations and recurrent states.
+
+A recurrent layer updates a state as each token arrives. Resuming at an earlier boundary requires the corresponding earlier state. A later checkpoint does not provide every intermediate state. In our hybrid setup, one slot for the recurrent and convolutional states across layers costs about 48.1\,MiB. This is comparable to the KV bytes of roughly 1,540 tokens, whether the checkpoint follows a 1K or a 16K prompt. The latter can save much more computation on a hit.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,>=Stealth]
+\draw[navy,line width=2pt] (0.12,1.95)--(3.85,1.95);
+\draw[navy,line width=1.2pt] (3.85,1.95)--(4.65,2.50)--(6.65,2.50);
+\draw[teal,dashed,line width=1.2pt] (3.85,1.95)--(4.65,1.40)--(6.65,1.40);
+\fill[navy] (3.85,1.95) circle(2pt);
+\node[above,navy] at (1.88,2.00) {Shared KV path};
+\node[above,navy] at (5.58,2.50) {Earlier turn};
+\node[below,teal] at (5.64,1.37) {New suffix};
+\node[draw=teal,fill=teal!6,rounded corners=2pt,inner sep=4pt] (ck) at (1.90,.44) {State at the branch};
+\draw[->,teal,thick] (ck.east) -| (3.85,1.81);
+\node[anchor=west,align=left,font=\footnotesize,text=muted] at (4.18,.44) {Needed to resume\\hybrid decoding};
+\end{tikzpicture}
+\caption{Two conditions for a hybrid hit. A matching KV path and compatible recurrent state must both be available at a usable boundary. The dashed edge is new input.}
+\Description{A shared KV path branches to two different suffixes. Resuming at the fork also requires its recurrent checkpoint.}
+\label{fig:state}
+\end{figure}
+
+\subsection{From shared text to a timely hit}
+Figure~\ref{fig:state} separates a matching token path from a usable branch point. Even if both are present, scheduling matters. Concurrent copies of a prompt may begin before the first request publishes a reusable path. A later wave of requests can evict a completed path during a tool call. A gateway can change this order but has no direct view of the server's resident tree.
+
+HiCache~\cite{hicache} places an additional copy of eligible cache state in host memory. We call GPU memory L1 and host DRAM L2. Reloading can replace a long prefill, at the cost of host capacity, copies and synchronization. A fast reload in an isolated request establishes a potential benefit. The system also needs to preserve that state until the next turn.
+
+\eghead{A concrete capacity test}
+Suppose an agent revisits a shared root at length $L$ after $g$ different roots have been processed. Even before the histories grow, keeping all roots requires roughly $gL$ KV positions. With 12 groups of length 1,536, this is 9\,GiB for our conventional model, versus 576\,MiB of full-attention KV and about 577\,MiB for one recurrent checkpoint per group on the hybrid model. The split between the pools matters even when these bytes fit in aggregate.
+
+The hybrid estimate assumes one reusable endpoint per group. Multiple suffixes, extra branch buffers and in-flight requests can require additional storage. Conversely, two groups might share part of a path. We use this calculation to choose pressure tests, then measure actual reuse under a running scheduler.
+
+The cost of a slot also changes the value of eviction. Consider two possible victims with the same checkpoint size and a similar chance of returning. If one precedes a short suffix and saves 16K tokens of prefill, and the other saves 1K tokens, then recency alone misses an important difference in expected work. This motivates testing a depth preference. It can also be harmful when a deep prompt has no future reuse.
+
+\subsection{Related work}
+Marconi~\cite{marconi} studies retention in hybrid models and accounts for both reuse probability and computational savings per byte. We borrow the intuition that the value of a checkpoint depends on its depth. Our gateway can reorder arrivals but cannot choose a victim inside the cache.
+
+KVFlow~\cite{kvflow} uses an agent execution graph to anticipate future activation and guide eviction and prefetching. Continuum~\cite{continuum} studies retention over time for agents with external pauses. Our gateway sees the identifiers, prompt lengths and waiting times of eligible turns, plus a short record of completed turns. It receives neither the future execution graph nor the realized tool delay before a turn becomes ready.
+
+\eghead{Questions}
+We ask when reuse saves time on the original workloads (RQ1), how hybrid storage changes the bottleneck (RQ2), when host memory helps after a pause (RQ3), and whether gateway ordering improves latency once the engine can schedule from its own tree (RQ4).
+\clearpage
+
+\section{Experimental design}
+\label{sec:design}
+\subsection{A replay harness with controlled dependencies}
+A fixed trace keeps inputs identical across schedulers. Each session issues one turn at a time. After a reply finishes, the harness waits for a specified tool delay before releasing the next turn. A session with a pending tool call consumes no gateway admission slot. Sessions can overlap. The gateway is work-conserving whenever a turn is ready and the in-flight limit permits dispatch.
+
+Track A builds text from deterministic templates. It tokenizes each extension with the model tokenizer and checks that the old prompt is an exact prefix. Track B builds sequences directly from token IDs, excluding special tokens, and submits them to the generation endpoint. A group identifier denotes a common initial prefix shared across sessions. Each continuation preserves its own earlier prompt. In both tracks the next suffix is predetermined. The experiment exercises dependencies and memory pressure without introducing differences in tool outputs or model reasoning across policies.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,>=Stealth]
+\fill[black!8] (0,1.08) rectangle (1.67,1.78);
+\fill[rust!14] (1.67,1.08) rectangle (4.01,1.78);
+\fill[teal!13] (4.01,1.08) rectangle (6.66,1.78);
+\node at (.835,1.43) {Tool delay};
+\node[rust] at (2.84,1.43) {Gateway wait};
+\node[teal] at (5.335,1.43) {Server + stream};
+\foreach \x/\t in {1.67/eligible,4.01/sent,6.66/first token}{
+ \draw[muted] (\x,.96) -- (\x,1.88);
+ \node[above] at (\x,1.88) {\t};
+}
+\draw[<->,navy,thick] (1.67,.68)--node[below]{TTFT charged to this turn}(6.66,.68);
+\end{tikzpicture}
+\caption{Timing boundary. The next turn begins at eligibility. Waiting for the external tool affects wall time and throughput. Gateway waiting also affects TTFT.}
+\Description{TTFT covers the time between eligibility and the first token including the admission queue. The preceding tool delay is measured separately.}
+\label{fig:clock}
+\end{figure}
+
+\subsection{Admission at the gateway}
+Our first policy, \textsc{Prefix-Age}, keeps two recency lists of successfully completed session IDs and group IDs. Each list holds six entries in the main Track A experiment and eight in Track B. Updating a list moves the completed ID to the front and drops the oldest excess entry. At every free slot, the gateway scans the ready set in this order.
+
+\begin{enumerate}
+\item If any turn has waited at least $A$ seconds, take the oldest overdue turn.
+\item Otherwise, prefer a recent session, then a recent group. Within either class favor the latest completion.
+\item Use arrival order for a cold request.
+\end{enumerate}
+
+Our second policy, \service{}, modifies the two locality classes by ranking matches first by $\lfloor L/1024\rfloor$ for prompt length $L$, then by recency. Among cold requests it prefers those with at least 4,096 tokens, breaking ties by turn index, length bucket and age. The scan costs $O(q)$ per dispatch for $q$ ready turns, with bounded history. The default $A=8$\,s changes priority when a slot opens. Waits can exceed $A$.
+
+\begin{table}[t]
+\caption{Scope of the November archive. A row is one benchmark execution, replay trial or probe record. A probe may contain several timed requests.}
+\label{tab:scope}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llr@{}}
+\toprule
+Stage & Design & Rows\\
+\midrule
+A1 & 4 tasks $\times$ 2 loads $\times$ 2 modes $\times$ 3 & 48\\
+A2 & 50 paired agent traces & 100\\
+A3 & 48 policy runs + 15 threshold runs & 63\\
+B4A & 2 branch probes + 4 length probes & 6\\
+B4B & 54 pool and branch + 48 tier trials & 102\\
+B4C & 84 policy runs + 18 ablations & 102\\
+\midrule
+& Total & 421\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Controls and measurements}
+We use one NVIDIA A100 PCIe 80\,GB per trial, tensor parallelism one, on a host with 503\,GiB of RAM. Track A uses FP16 weights from the NousResearch Llama-2-7B-Chat snapshot with SGLang commit \texttt{501f9444}. The artifact used an A10G 24\,GB and a different checkpoint source. We label our reproduction \emph{adapted}. Track B uses BF16 Qwen3.5-9B at revision \texttt{c2022362}. The two upstream serving engines are unmodified.
+
+The Track A server starts fresh for each measurement after separate warmup. Track B warms a server, flushes the cache before trials and reuses the process while its configuration stays fixed. We keep trace and output caps paired within each comparison. Agent trials generally cap replies at 32 tokens. The direct baseline dispatches all eligible turns to LPM. Our first-in, first-out (FIFO) proxy uses the same admission limit as the locality policies. Comparing a proxy with direct submission also changes the queue visible to the server.
+
+We measure TTFT at the client (Figure~\ref{fig:clock}) and count completed requests over elapsed replay time. Hit rate is the ratio of cached prompt tokens to total prompt tokens. Track A uses server prefill counters and Track B uses response metadata. For context, an idealized trace calculation credits the longest previously seen prefix in turn order. It ignores eviction, checkpoint boundaries and in-flight work. We treat this as a reference for potential sharing.
+
+Table~\ref{tab:scope} shows the breakdown of the two tracks. We report means of run-level statistics, including per-run p50 and p95. Timing repeats use the same benchmark inputs. Most agent comparisons use three seeds. We identify smaller sweeps explicitly and keep failed trials visible.
+
+The policy experiments follow capacity tests. In Track A, we choose the 12-group trace because it combines abundant overlap with low realized reuse. In Track B, the contrast between mixed and uniform lengths motivates the depth preference. This makes both policy evaluations exploratory.
+\clearpage
+\input{paper/evaluation}
+\clearpage
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{paper/references}
+\end{document}

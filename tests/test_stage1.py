@@ -59,6 +59,7 @@ def sample_upstream(num_requests=20, latency=1.0, accuracy=None):
 
 
 PINNED_LOG = (
+    "Rank 0: max_total_num_token=12345, max_prefill_num_token=2057, context_len=4096\n"
     "new fill batch. #seq: 1. #cached_token: 10. #new_token: 30. "
     "#remaining_req: 0. #running_req: 0\n"
     "new fill batch. #seq: 2. #cached_token: 5. #new_token: 5. "
@@ -195,6 +196,8 @@ class Stage1Tests(unittest.TestCase):
 
     def test_server_log_parser_keeps_unprinted_metrics_empty(self):
         parsed = parse_server_log(PINNED_LOG.encode())
+        self.assertEqual(parsed["max_total_num_token"], 12345)
+        self.assertEqual(parsed["max_prefill_num_token"], 2057)
         self.assertEqual(parsed["cached_tokens"], 15)
         self.assertEqual(parsed["new_tokens"], 35)
         self.assertIsNone(parsed["ttft_s"])

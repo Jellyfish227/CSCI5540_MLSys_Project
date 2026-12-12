@@ -285,7 +285,8 @@ class LiveRun:
 
 def probe_machine(sglang_home: Path, model_path: str, *, dry_run: bool) -> MachineInfo:
     revision = read_git_revision(sglang_home)
-    version = read_sglang_version(sglang_home) if sglang_home.exists() else None
+    # A plan does not require the upstream serving dependencies.
+    version = None if dry_run else read_sglang_version(sglang_home)
     model_revision, tokenizer_revision, precision = read_checkpoint(model_path)
     if dry_run:
         return MachineInfo(

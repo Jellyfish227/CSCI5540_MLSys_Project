@@ -24,7 +24,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.stage4.common import (
     DEFAULT_MODEL_PATH,
-    DEFAULT_QWEN35_SHA,
+    snapshot_revision,
     ModernSGLangServer,
     ServerConfig,
     get_sglang_version,
@@ -491,7 +491,10 @@ def main() -> int:
                 "seed": job.seed,
                 "sglang_version": sg_ver,
                 "model_path": args.model_path,
-                "model_revision": DEFAULT_QWEN35_SHA,
+                "model_revision": snapshot_revision(args.model_path),
+                "tokenizer_revision": snapshot_revision(args.model_path),
+                "faithful": False,
+                "adaptation_reasons": ["Hybrid-model extension with Qwen3.5-9B"],
                 "precision": "bfloat16",
                 **gpu,
                 "server_command": " ".join(job.server_cfg.build_argv()),

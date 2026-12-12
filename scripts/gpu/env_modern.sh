@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo "Run this script from Bash." >&2
+  return 2
+fi
 # Source this file to activate the repo-local modern SGLang environment (Track B: Qwen3.5-9B)
 # with ALL caches, wheels, kernels, models, and temporary files strictly inside this repo.
 # Zero writes to ~/.
@@ -49,8 +53,8 @@ export TMPDIR="$PROJECT_ROOT/.cache/tmp"
 export NO_PROXY="${NO_PROXY:-127.0.0.1,localhost,::1}"
 export no_proxy="${no_proxy:-127.0.0.1,localhost,::1}"
 
-# Default to idle GPU 1 on this host (override with CUDA_VISIBLE_DEVICES=...).
-export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-1}"
+# Default to GPU 0 (override with CUDA_VISIBLE_DEVICES=...).
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 export PYTHONUNBUFFERED=1
 
 if [[ -d "$PROJECT_ROOT/.conda/sglang-modern/bin" ]]; then

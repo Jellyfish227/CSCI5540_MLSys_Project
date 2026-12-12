@@ -27,7 +27,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.stage4.common import (
     DEFAULT_MODEL_PATH,
-    DEFAULT_QWEN35_SHA,
+    snapshot_revision,
     ModernSGLangServer,
     ServerConfig,
     get_sglang_version,
@@ -345,12 +345,20 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=31000)
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--sweeps", nargs="*", default=None)
+    ap.add_argument("--scenarios", nargs="+", help="Restrict comparison to these scenario names.")
+    ap.add_argument("--conditions", nargs="+", help="Restrict comparison to these policies.")
     ap.add_argument("--skip-existing", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     sw = set(args.sweeps) if args.sweeps else None
     jobs = build_stage4c_jobs(model_path=args.model_path, port=args.port, repeats=args.repeats, sweeps=sw)
+    for key, values in (("scenario", args.scenarios), ("condition", args.conditions)):
+        if values:
+            unknown = set(values) - {getattr(job, key) for job in jobs}
+            if unknown:
+                ap.error(f"Unknown {key} for selected runs: {sorted(unknown)}")
+            jobs = [job for job in jobs if getattr(job, key) in values]
     existing = _load_existing(OUT_JSONL) if args.skip_existing else set()
     pending = [j for j in jobs if j.run_id not in existing]
     unique_boots = len({j.server_cfg.config_key() for j in pending})
@@ -414,7 +422,10 @@ def main() -> int:
                 "seed": job.seed,
                 "sglang_version": sg_ver,
                 "model_path": args.model_path,
-                "model_revision": DEFAULT_QWEN35_SHA,
+                "model_revision": snapshot_revision(args.model_path),
+                "tokenizer_revision": snapshot_revision(args.model_path),
+                "faithful": False,
+                "adaptation_reasons": ["Hybrid-model extension with Qwen3.5-9B"],
                 "precision": "bfloat16",
                 **gpu,
                 "server_command": " ".join(job.server_cfg.build_argv()),

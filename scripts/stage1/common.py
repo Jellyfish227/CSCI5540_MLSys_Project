@@ -59,6 +59,8 @@ ROW_KEYS = (
     "trace_id",
     "repeat",
     "tensor_parallelism",
+    "max_total_num_token",
+    "max_prefill_num_token",
     "latency_s",
     "num_requests",
     "programs_per_s",
@@ -72,6 +74,9 @@ ROW_KEYS = (
     "notes",
 )
 
+_CAPACITY_RE = re.compile(
+    r"Rank\s+\d+:\s*max_total_num_token=(\d+),\s*max_prefill_num_token=(\d+)"
+)
 _CACHE_RE = re.compile(r"#cached_token:\s*(\d+)\.\s*#new_token:\s*(\d+)\.")
 _TTFT_RE = re.compile(
     r"(?i)\bttft(?:_s)?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)\s*(?:s|sec|seconds)\b"
@@ -554,6 +559,7 @@ def parse_server_log(data: bytes) -> dict:
     empty unless a log line names them.
     """
     text = data.decode("utf-8", errors="replace")
+    capacity = _CAPACITY_RE.search(text)
     matches = _CACHE_RE.findall(text)
     if matches:
         cached = sum(int(item[0]) for item in matches)
@@ -563,6 +569,8 @@ def parse_server_log(data: bytes) -> dict:
     else:
         cached = new = hit = None
     return {
+        "max_total_num_token": int(capacity[1]) if capacity else None,
+        "max_prefill_num_token": int(capacity[2]) if capacity else None,
         "cached_tokens": cached,
         "new_tokens": new,
         "hit_rate": hit,
@@ -687,6 +695,8 @@ def build_row(
         "trace_id": spec.trace_id,
         "repeat": spec.repeat,
         "tensor_parallelism": 1,
+        "max_total_num_token": metrics.get("max_total_num_token"),
+        "max_prefill_num_token": metrics.get("max_prefill_num_token"),
         "latency_s": latency_s,
         "num_requests": num_requests,
         "programs_per_s": programs_per_s(num_requests, latency_s),

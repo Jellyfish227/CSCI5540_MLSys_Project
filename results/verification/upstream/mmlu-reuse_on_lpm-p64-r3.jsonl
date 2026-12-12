@@ -1,0 +1,1 @@
+{"task": "mmlu", "backend": "srt", "num_gpus": 1, "latency": 17.991, "accuracy": 0.44, "num_requests": 1369, "other": {"nsub": 10, "parallel": 64}}

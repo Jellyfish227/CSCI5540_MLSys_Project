@@ -66,8 +66,13 @@ def mean(values: Sequence[float]) -> float | None:
     return sum(float(v) for v in values) / len(values)
 
 
+def snapshot_revision(model_path: str) -> str | None:
+    name = Path(model_path).name
+    return name if re.fullmatch(r"[0-9a-f]{40}", name) else None
+
+
 def probe_gpu_info() -> dict[str, Any]:
-    vis = os.environ.get("CUDA_VISIBLE_DEVICES", "1").split(",")[0].strip() or "1"
+    vis = os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0].strip() or "0"
     try:
         out = subprocess.check_output(
             [
@@ -345,7 +350,7 @@ def _port_open(port: int) -> bool:
 class ModernSGLangServer:
     config: ServerConfig
     log_path: Path
-    ready_timeout_s: float = 360.0
+    ready_timeout_s: float = 900.0
     proc: subprocess.Popen | None = field(default=None, init=False)
     startup_info: dict[str, Any] = field(default_factory=dict, init=False)
 
@@ -354,6 +359,8 @@ class ModernSGLangServer:
         return f"http://127.0.0.1:{self.config.port}"
 
     def start(self) -> dict[str, Any]:
+        if _port_open(self.config.port):
+            raise RuntimeError(f"Port {self.config.port} is already in use")
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         argv = self.config.build_argv()
         with self.log_path.open("w", encoding="utf-8") as fout:
@@ -363,6 +370,13 @@ class ModernSGLangServer:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
+        try:
+            return self._wait_and_warm_up()
+        except BaseException:
+            self.stop()
+            raise
+
+    def _wait_and_warm_up(self) -> dict[str, Any]:
         t0 = time.time()
         while time.time() - t0 < self.ready_timeout_s:
             if self.proc.poll() is not None:
@@ -378,7 +392,6 @@ class ModernSGLangServer:
                 pass
             time.sleep(1.5)
         else:
-            self.stop()
             tail = self.log_path.read_text(encoding="utf-8", errors="replace")[-3000:]
             raise TimeoutError(f"Server did not become ready within {self.ready_timeout_s}s:\n{tail}")
 

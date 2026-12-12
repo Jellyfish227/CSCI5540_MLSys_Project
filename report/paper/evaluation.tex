@@ -1,0 +1,285 @@
+\section{When reuse saves time in Track A}
+\label{sec:tracka}
+\subsection{An adapted RadixAttention reproduction}
+We use the upstream five-shot MMLU~\cite{mmlu} client on ten subjects (1,369 questions), 20-shot HellaSwag~\cite{hellaswag} on 200 questions, and 20 four-turn conversations. Short and long replies have targets of 4--8 and 256--512 tokens respectively. We compare the default LPM server against \texttt{--model-mode no-cache}, which disables cross-request prefix reuse and retains decode KV storage. Removing matches also changes the information available to LPM. Our ratios measure this coupled intervention within SGLang. The original paper also compares entire serving systems~\cite{sglang}.
+
+\begin{table}[ht]
+\caption{Track A benchmark results. Hit rate and programs/s use parallelism 64. Gains divide mean on by off throughput at 64 and mean off by on elapsed time at 1. Each condition has three repeats.}
+\label{tab:bench}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+ & Hit & \multicolumn{2}{c}{Programs/s} & \multicolumn{2}{c}{Gain ($\times$)}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Workload & \% & Off & On & 64 & 1\\
+\midrule
+\benchRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+HellaSwag reuses demonstrations and question text across candidate endings. With little decoding, the saved prefill accounts for much of the run time. In contrast, long chat at parallelism one drops from 437.29 to 430.14\,s despite a 74.36\% hit rate. Each output token still needs a decode step. A cache hit is a weak predictor of end-to-end improvement when generation dominates. Across the two classification tasks, the absolute accuracy difference between on and off is at most 0.005. We make no claim of bitwise equivalence.
+
+\subsection{Separating capacity from overlap}
+Our next trace has 24 sessions, four turns, 1,536-token prefixes, 0.5\,s tool pauses and five concurrent requests. Holding the KV budget at 12,846 tokens while increasing the number $g$ of distinct groups from four to twelve takes the hit rate from 88.0\% to 20.4\% (Figure~\ref{fig:groups}). The corresponding common prefixes alone require 6,144 and 18,432 tokens, before accounting for growing histories. At $g=24$ the sessions still repeat their own histories, yet realized reuse falls to 0.7\%.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[measured,xticklabels={1,4,12,24},xmin=-.12,ymin=0,ymax=102,ytick={0,25,50,75,100},
+xlabel={Distinct prefix groups in 24 sessions},ylabel={Prompt tokens (\%)}]
+\plotseries{muted,dashed,mark=square*,mark size=2pt,thick}{\workIdeal}
+\addlegendentry{Ideal sharing\quad}
+\plotseries{teal,mark=*,very thick}{\workHit}
+\addlegendentry{Observed hits}
+\end{axis}
+\end{tikzpicture}
+\caption{Track A under pressure. Repetition stays high while the resident working set exceeds the KV budget. Each point averages three runs.}
+\Description{Observed reuse falls sharply from 88 percent to 20 percent when the group count grows from four to twelve.}
+\label{fig:groups}
+\end{figure}
+
+A separate capacity sweep holds $g=12$ fixed. As the KV budget grows from 12,846 to 16,075 and 30,607 tokens, the mean hit rate rises from 18.9\% to 35.0\% and 84.6\%. A further increase to 111,338 tokens leaves the rate at 84.6\%. These two sweeps motivate trying admission control on the smaller pool.
+
+\subsection{Buying locality with queueing time}
+With five slots and $g=12$, Prefix-Age improves throughput from 3.62 to 4.73 requests/s versus FIFO. The median TTFT falls from 5.06 to 0.45\,s, while p95 rises from 5.79 to 9.60\,s. The direct LPM server hits out-of-memory (OOM) failures in two of three runs here and eight of twelve across all four scenarios. We exclude those partial executions from speedup claims.
+
+\begin{table}[ht]
+\caption{Age threshold ablation at $g=12$ and 12,846 KV tokens. Times are seconds. Wait is the mean of per-run maximum waits. The ablation repeats the 8\,s case separately.}
+\label{tab:age}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Policy & Hit \% & p50 & p95 & Wait & Req/s\\
+\midrule
+\ageRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Table~\ref{tab:age} makes the choice of threshold consequential. At two seconds both p50 and p95 improve over FIFO. Beyond eight seconds, additional reuse is small. With 24 unique groups, even the eight-second policy reaches only 8.8\% hits. An admission queue has limited leverage when every useful continuation is waiting on its own tool.
+
+\eghead{Checking the tail cost}
+For the 12-group comparison, the three FIFO runs have p95 values between 5.47 and 5.96\,s. Each of the three Prefix-Age runs has p95 above 9.41\,s. The average therefore reflects a consistent trade-off across these seeds. An operator with a six-second p95 target would favor the two-second threshold over the default eight seconds, even though it sacrifices most of the median gain.
+\clearpage
+
+\section{The scarce resource in Track B}
+\label{sec:dual}
+\subsection{Why a large KV pool can miss}
+We hold the hybrid engine at 262,144 KV tokens and 36 recurrent slots. A FIFO gateway admits six requests at a time. We issue four turns for each of 32 sessions, with an 8K initial prefix, 256-token increments and 0.5\,s tool delays. A group count of four lets eight sessions share a root. At 32 groups only the session's own earlier turns offer substantial reuse.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[measured,xticklabels={4,12,24,32},ymin=0,ymax=101,ytick={0,25,50,75,100},
+xlabel={Distinct prefix groups in 32 sessions},ylabel={Percent},legend style={font=\footnotesize}]
+\plotseries{muted,dashed,mark=square*,thick}{\slotIdeal}
+\addlegendentry{Ideal\quad}
+\plotseries{teal,mark=*,very thick}{\slotHit}
+\addlegendentry{Hits\quad}
+\plotseries{rust,densely dotted,mark=triangle*,very thick}{\slotUsed}
+\addlegendentry{KV usage}
+\end{axis}
+\end{tikzpicture}
+\caption{Hybrid cache pressure. Usage is the mean of peak logged KV fractions. It counts a different quantity from the two prompt-token ratios. Each group count has three repeats per condition.}
+\Description{Across four to 32 groups, the observed hit rate falls from 89 percent to zero. KV usage stays at or below 21 percent.}
+\label{fig:hybrid}
+\end{figure}
+
+Figure~\ref{fig:hybrid} shows a large separation between repeated tokens and cached tokens. With four groups, reuse reduces p50 TTFT from 21.68 to 4.33\,s. At 32 groups it takes 22.25\,s with reuse and 21.63\,s without it. The logged KV fraction reaches only 21\%. Peak usage is sampled at batches and does not count every potentially evictable path as active. We cannot infer a precise eviction count from this counter.
+
+The upstream implementation supplies one explanation. In \texttt{MambaRadixCache}, the recurrent eviction path can discard an internal checkpoint while retaining its descendants. For an unlocked leaf it frees both the recurrent state and the corresponding KV positions. Requesting a slot can therefore remove a useful KV path even when the token allocator has room.
+
+\subsection{Changing the memory split}
+A second experiment fixes the static memory fraction at 0.28 and varies the ratio assigned to recurrent state. It uses 24 sessions, 12 groups and 8K prompts. Table~\ref{tab:pool} shows why a single tuning knob is hard to interpret. Increasing the ratio increases both the slot count and the internal running-request limit while shrinking the KV pool. The fastest median occurs at 43 slots, but the largest hit rate occurs at 37. More concurrent service can reduce waiting even as reuse falls.
+
+\begin{table}[t]
+\caption{Memory split sweep with two seeds per setting. Run is the engine's maximum running-request count. The outer gateway limit remains six.}
+\label{tab:pool}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrr@{}}
+\toprule
+Ratio & Slots & KV tokens & Run & Hit \% & p50 (s)\\
+\midrule
+\poolRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{How short requests affect long sessions}
+We mix eight 16K, four-turn sessions with $K$ one-shot requests of length 1K. Each long session has a private history. Short arrivals span five seconds. Table~\ref{tab:mix} shows that adding just 16 short requests raises the median for long requests from 1.38 to 4.83\,s. At $K=96$ the combined request rate nearly doubles relative to the clean workload even as long requests take 3.68 times as long. A changing mixture of request sizes can make aggregate throughput misleading.
+
+\begin{table}[ht]
+\caption{Mixed-depth experiment, three seeds. The two p50 columns measure TTFT separately in seconds. Rate covers all completed requests per second.}
+\label{tab:mix}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrr@{}}
+\toprule
+$K$ & Long hit \% & Long p50 & Short p50 & Rate\\
+\midrule
+\mixRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+The fixed checkpoint cost makes competition for slots a plausible mechanism. Each new short request can consume the same slot space as a long continuation. Queueing and different arrival times also change with $K$. The end-to-end measurements alone cannot separate these effects.
+
+\subsection{Do branch buffers always help?}
+In a three-sibling probe with a 4K shared root, the third sibling hits 94.1\% with \texttt{extra\_buffer} and zero with \texttt{no\_buffer}. The probes also differ in page size, pool limits and host caching. We therefore test the strategies again with eight staggered siblings sharing a 16K prefix, 48 slots and no L2, using two repeats.
+
+When a root request precedes the siblings, hit rates are 86.5\% without and 81.1\% with the extra buffer. For a branch inside a previously sent path, both strategies reach 84.8\%, with respective medians of 352 and 608\,ms. Page size remains coupled to strategy. The initial probe identifies a possible failure mode, but it does not support enabling extra buffering for every branch pattern.
+\clearpage
+
+\section{When does host memory help?}
+\label{sec:tiers}
+\subsection{A resident prefix and a cold prefix}
+We first isolate a single continuation. A request creates a prefix of length $L$. A second request extends it by 128 tokens. We then issue 24 distinct short requests against a pool of 16 recurrent slots to put pressure on the original checkpoint. We request the prefix with a different 128-token suffix and finally repeat that exact input after a flush. The last request measures cold recomputation.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[measured,width=.96\linewidth,ymode=log,log basis y=10,ymin=48,ymax=9500,ytick={50,100,500,1000,5000},
+yticklabels={50,100,500,{1,000},{5,000}},xticklabels={4K,16K,32K,64K},
+xlabel={Prefix length (tokens)},ylabel={TTFT (ms, log scale)},legend style={font=\footnotesize}]
+\plotseries{rust,mark=triangle*,thick}{\coldTime}
+\addlegendentry{Cold\quad}
+\plotseries{navy,dashed,mark=square*,thick}{\levelOne}
+\addlegendentry{L1\quad}
+\plotseries{teal,mark=o,very thick}{\levelTwo}
+\addlegendentry{After pressure}
+\end{axis}
+\end{tikzpicture}
+\caption{Single-continuation probes with HiCache enabled. The post-pressure measurement includes all service costs. We infer likely host reuse from the pressure sequence and reported hits.}
+\Description{The cold curve climbs from 671 to 6813 milliseconds. The two warm curves remain under 180 milliseconds.}
+\label{fig:curve}
+\end{figure}
+
+The post-pressure request takes 84\,ms at 4K and 171\,ms at 64K. Cold TTFT rises from 671 to 6,813\,ms across that range (Figure~\ref{fig:curve}). The 64K result is a $39.82\times$ latency ratio for one favorable continuation. The response reports cached tokens without independently tracing each transfer. A small reversal between the L1 and post-pressure curves at 16K illustrates why these single probes cannot rank the two tiers precisely.
+
+\subsection{The working set changes the answer}
+We next replay unique histories with a 1.5\,s pause, a 40-slot L1 pool, 327,680 KV tokens and a host-to-device cache ratio of 2.5. HiCache uses direct I/O and write-through. Each grid cell has one run per configuration. The 4K through 32K cases use 24 sessions with three turns. The 64K point uses 16 sessions with two turns to fit the context and run budget.
+
+\begin{table}[t]
+\caption{Unique histories at gateway concurrency $c$. H denotes HiCache. Gain divides L1 median TTFT by H median TTFT, using unrounded times.}
+\label{tab:grid}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Hit (\%)} & \multicolumn{2}{c}{p50 (s)} & Gain\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+$L$ & $c$ & L1 & H & L1 & H & $\times$\\
+\midrule
+\gridRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Table~\ref{tab:grid} puts the isolated measurement in context. For 16K histories, host memory raises the hit rate from zero to 66.2\% at both concurrency settings. At 32K, increasing concurrency from four to twelve changes the HiCache hit rate from 1.4\% to 56.8\%. This sensitivity suggests that the order in which returning turns meet new arrivals matters near capacity. At 64K, 16 distinct roots require 1,048,576 KV positions before suffixes. The nominal L2 budget corresponds to 819,200 positions. Neither configuration delivers hits in that run. A fast transfer cannot help a request whose state is no longer available.
+
+\subsection{Longer pauses can lower the median}
+We revisit the unique-prefix case with 24 sessions, 16K initial prompts, four turns and an eight-request FIFO gateway. Each pause has three seeds. L1-only records zero reuse throughout. HiCache maintains a 74.4\% hit rate at all three delays.
+
+\begin{table}[ht]
+\caption{Effect of tool delay $d$ in seconds. H SD is the sample standard deviation of per-run HiCache medians. The last two columns are gains over L1.}
+\label{tab:delays}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrr@{}}
+\toprule
+$d$ & L1 p50 & H p50 & H SD & p50 $\times$ & Rate $\times$\\
+\midrule
+\delayRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+At six seconds the median falls from 25.45 to 0.56\,s. This is the largest ratio in Table~\ref{tab:delays}. The gain in request rate is smaller than at 0.5\,s. A longer pause spreads returning work over time, and the tool's own duration lies outside TTFT. HiCache throughput actually falls from 2.14 to 1.70 requests/s. Artificially delaying tools to improve this latency metric would therefore be a poor deployment choice.
+
+\eghead{Tail check}
+The three HiCache p95 observations at six seconds are 28.69, 28.29 and 28.52\,s. Their mean of 28.50\,s is close to the 28.45\,s mean at the shortest delay. The median improves markedly while the tail barely moves. The aggregate hit ratio alone obscures this difference.
+\clearpage
+\twocolumn[{%
+\begin{minipage}{\textwidth}
+\section{Admission with a hybrid cache}
+\label{sec:admission}
+\captionof{table}{Seven policies on four workloads, three seeds each. Latencies are mean per-run TTFT percentiles in seconds. Rate is requests/s. Bold marks the best mean in each column. Direct submission exposes the whole ready set to LPM. Other policies limit the gateway to six in-flight turns. All 102 Track B policy and ablation runs completed without recorded request errors.}
+\label{tab:matrix}
+\centering\tabsetup
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l*{12}{r}@{}}
+\toprule
+&\multicolumn{3}{c}{Shared 8K} &\multicolumn{3}{c}{Mixed 1K and 16K}&\multicolumn{3}{c}{Unique 16K}&\multicolumn{3}{c}{Unique 2K}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(l){11-13}
+Policy & p50 & p95 & Rate & p50 & p95 & Rate & p50 & p95 & Rate & p50 & p95 & Rate \\
+\midrule
+\matrixRows
+\bottomrule
+\end{tabular*}
+\end{minipage}\smallskip
+}]
+We fix L1 at 36 slots and 262,144 KV tokens. HiCache uses a host ratio of three. The shared workload has 32 sessions in 12 groups. The mixed workload pairs eight deep sessions with 48 short arrivals. Unique 16K uses 24 sessions, four turns and a two-second delay. Unique 2K has 24 sessions, two turns and a 1.5\,s delay. All results in Table~\ref{tab:matrix} include gateway waiting.
+
+\subsection{A smaller queue can hide useful work}
+With shared prompts, \service{} raises the L1 hit rate from 30.9\% under FIFO to 53.8\%. Direct LPM reaches 80.4\%. The engine can match the actual tree and choose from more requests. A proxy has to predict residency from recent completions while limiting the engine's choices. Prefix-Age and \service{} are close on this homogeneous workload, as expected when candidate prompt lengths occupy similar buckets.
+
+The unique 16K case exposes the cost of giving LPM more freedom. Direct L1 has the best median and the worst p95. Moving to direct HiCache reduces its p95 from 49.09 to 32.77\,s. Adding \service{} brings p95 to 29.08\,s at nearly the same throughput, with a 0.16\,s increase in median latency. This last comparison changes both admission order and concurrency. It measures the combined gateway effect.
+
+\subsection{Who waits in the mixed workload?}
+With direct L1, deep and shallow turns have medians of 1.43 and 19.87\,s respectively. With direct HiCache those fall to 0.89 and 15.38\,s. Adding the gateway trades some deep latency for faster shallow turns (1.15 and 13.60\,s). This improves overall p95 but costs about 8\% of direct HiCache throughput.
+
+\begin{table}[ht]
+\caption{Mixed-workload ablation on L1. Times are seconds. Deep and short denote class medians. Wait denotes maximum gateway wait, averaged over runs. The row marked off disables the depth preference only.}
+\label{tab:depth}
+\centering\tabsetup
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Threshold & Deep & Short & p95 & Wait\\
+\midrule
+\depthRows
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{What changes when we remove depth?}
+In the separate L1 ablation (Table~\ref{tab:depth}), switching off depth at eight seconds changes p95 by 0.22\,s and leaves throughput at 1.93 requests/s. FIFO is close to both. Removing the age threshold, however, lets the short-request median reach 41.60\,s. An age override matters most when ready deep work keeps displacing cold short work. Even at two seconds the mean maximum wait exceeds 18\,s, because priority takes effect only when a slot opens.
+
+\subsection{The short-prompt boundary}
+Direct HiCache and the gateway with HiCache both hit 48.6\% of prompt tokens at 2K. The gateway adds about a second to both p50 and p95, with no compensating increase in throughput. This workload has little expensive prefill to avoid. It provides a concrete reason to leave direct dispatch available.
+
+\eghead{Consistency across seeds}
+We pair runs by seed and subtract gateway HiCache p95 from direct HiCache p95. At 16K the three differences are $+3.28$, $+4.58$ and $+3.23$\,s. At 2K they are $-1.11$, $-0.97$ and $-1.06$\,s. The direction is consistent within each workload. The two traces also differ in turns and delay, so these measurements do not determine a universal length threshold.
+\clearpage
+
+\section{Discussion and limitations}
+\label{sec:limits}
+\subsection{A diagnostic sequence for operators}
+An operator deciding whether to add a gateway can use three measurements from these experiments.
+
+\eghead{Measure what a hit saves}
+Record the prompt hit fraction alongside generated length and program completion time. In our benchmark the long chat trace has a higher hit rate than short chat but a much smaller speedup. If latency is dominated by generation, allocating more memory to prefix retention may have little effect on completion time.
+
+\eghead{Find out when the next turn arrives}
+Log the interval between the end of one request and eligibility of its successor. Group requests by shared prefix and distinguish cold first turns from continuations. A low hit rate can reflect concurrent first arrivals. In our one-turn sweep, 16 concurrent sessions with a 1K shared prefix have 88.6\% potential sharing and zero observed hits in one trial. Adding memory cannot make an unfinished prefill available earlier.
+
+\eghead{Inspect each pool and each latency class}
+Measure recurrent slots, KV positions and the running-request limit together. The mixed trace shows that higher throughput can hide slower long turns. Before introducing a gateway, compare direct L1 and direct HiCache, then compare FIFO and locality ordering at the same in-flight limit. Charge the queue to TTFT and inspect both short and long turns. This sequence separates the choice of storage tier from the benefits of submitting fewer requests at once.
+
+\subsection{Scope of the evidence}
+The two stacks run on one A100 configuration. Reducing the KV budget on an A100 approximates one constraint of a smaller GPU. It does not reproduce that GPU's bandwidth, compute resources or scheduler timing. We make no cross-generation throughput claim. Track B uses page size one and \texttt{no\_buffer} when reuse is disabled. Enabled runs generally use 64-token pages and \texttt{extra\_buffer}. This coupling limits causal attribution to prefix reuse alone.
+
+We use synthetic trajectories with real inference. Their fixed continuations make paired comparisons possible but exclude model-dependent tool choices, retries and variable response lengths. A gateway in production would also need a reliable way to assign groups to requests with stable token prefixes. The workload generator supplies those identities here.
+
+Our sample sizes support descriptive comparisons. The phase grid has one run per point. Small differences among three-seed means do not establish a stable ranking, and the p95 of a finite trace is sensitive to a small number of delayed requests. Some early runs end in errors. In addition to the eight failed direct runs, one Track A concurrency sweep at 32 concurrent requests recorded 32 errors. No failed run serves as a fast baseline.
+
+\subsection{Reproducibility and evidence retention}
+\label{sec:artifact}
+The original full November JSONL files were lost. Two committed versions of the interactive report retained all 421 distinct run identifiers, rounded per-run metrics and aggregate tables. We cross-checked the identifiers, conditions, hit rates and error fields and extracted the stored values. Our plots and tables use the preserved aggregates. Quantities absent from those reports, including individual request timestamps, cannot be reconstructed. Replaying the traces creates a new set of measurements.
+
+We separately reran the five-shot MMLU and short-chat clients at parallelism 64 on a shared A100 in December. Across three on/off pairs per task, mean hit rates with reuse were 85.0\% and 60.4\%, respectively, and zero with reuse disabled. Allocated KV capacity varied between server starts. A further pair on the single-group agent trace had unequal capacities (12,846 versus 12,533 tokens). We retain these 14 records separately for execution checks. They do not enter the November comparisons.
+
+\eghead{Using the artifact}
+The \href{\repo/blob/main/README.md}{README} provides a CPU-only path to verify the archived records and regenerate both reports and the paper figures. It also gives the two pinned environments, model revisions, benchmark inputs and GPU commands. The repository separates archived summaries, verification runs and new measurements so a rerun cannot overwrite the submitted evidence.
+
+\subsection{What an additional control would settle}
+A matched FIFO gateway with HiCache would help identify how much of the p95 change comes from limiting outstanding work. The current seven-policy matrix includes FIFO only on L1. Repeating the comparison with timestamps for per-tier loads and evictions would also distinguish a slow host transfer from the loss of a checkpoint. These are separate hypotheses that lead to different interventions.
+
+\section{Conclusion}
+A returning agent benefits from a shared prefix only if the server can resume from it in time. The early stack shows how working-set size and decode length limit the gain. The hybrid stack adds a checkpoint constraint that KV utilization alone misses. Host memory helps when it preserves the next useful state. A gateway can reduce long tail waits under pressure, but the short-prompt case and depth ablation argue for measuring the cost of that queue before enabling it.

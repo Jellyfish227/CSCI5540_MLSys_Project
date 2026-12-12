@@ -167,6 +167,9 @@ class Stage2Tests(unittest.TestCase):
                     self.assertEqual(curr[: len(prev)], prev)
 
     def test_real_llama_tokenizer_exact_prefix_for_all_core_shapes(self):
+        from importlib.util import find_spec
+        if find_spec("transformers") is None:
+            self.skipTest("requires the Track A tokenizer environment")
         if not LOCAL_LLAMA_DIR.is_dir():
             self.skipTest("local Llama-2 snapshot not present")
         encode = load_tokenizer_encode(str(LOCAL_LLAMA_DIR))

@@ -4,9 +4,7 @@ interactive HTML reports structured strictly around:
   2. What We Implemented (Two Built System Components + Honest Scope)
   3. Experimental Results, Charts, Root-Cause Analysis & Conclusions (421 Real A100 Runs)
 
-Reads ONLY measured rows from:
-- Track A (2024, SGLang v0.1.5 + FP16 Llama-2-7B-Chat): stage1 (48), stage2 (100), stage3 (63)
-- Track B (2026, SGLang 0.5.10.post1 + BF16 Qwen/Qwen3.5-9B): stage4_probe (6), stage4b (102), stage4c (102)
+The default view uses the archived November summaries and per-run records.
 Zero external CDN dependencies (100% offline-ready).
 """
 
@@ -333,7 +331,7 @@ def aggregate_stage4c(rows: list[dict]) -> dict:
 def compact_raw_rows(s1, s2, s3, s4a, s4b, s4c) -> list[dict]:
     compact = []
     for r in s1:
-        compact.append({"stage": "1", "run_id": r["run_id"], "group": f"{r['workload']} (p={r['parallel']})", "condition": r["condition"], "pool": "119,411 KV", "metric_main": f"lat={r['latency_s']:.2f}s | {r['programs_per_s']:.2f} prog/s", "hit_pct": round(r["hit_rate"]*100, 2) if r["hit_rate"] is not None else None, "errors": 0, "status": "adapted"})
+        compact.append({"stage": "1", "run_id": r["run_id"], "group": f"{r['workload']} (p={r['parallel']})", "condition": r["condition"], "pool": f"{r['max_total_num_token']:,} KV" if r.get("max_total_num_token") is not None else "unknown", "metric_main": f"lat={r['latency_s']:.2f}s | {r['programs_per_s']:.2f} prog/s", "hit_pct": round(r["hit_rate"]*100, 2) if r["hit_rate"] is not None else None, "errors": 0, "status": "adapted"})
     for r in s2:
         t50, t95 = (r["ttft_p50_s"] or 0)*1000, (r["ttft_p95_s"] or 0)*1000
         compact.append({"stage": "2", "run_id": r["run_id"], "group": f"{r['sweep']} / {r['experiment_name']}", "condition": r["condition"], "pool": f"{r['max_total_num_token']:,} KV", "metric_main": f"p50={t50:.1f}ms | p95={t95:.1f}ms | {r['requests_per_s']:.2f} req/s", "hit_pct": round(r["hit_rate"]*100, 1) if r["hit_rate"] is not None else None, "errors": r["error_count"], "status": "warn:"+",".join(r["server_warnings"]) if r["server_warnings"] else "ok"})
@@ -504,7 +502,7 @@ HTML_TEMPLATE_EN = r"""<!DOCTYPE html>
       <a href="#results-b" class="hi">3B. 2026 Dual-Pool</a>
       <a href="#results-hi" class="hi">3C. HiCache &amp; 4C</a>
       <a href="#synthesis">4. Playbook &amp; Q&amp;A</a>
-      <a href="#explorer">Raw Data (421)</a>
+      <a href="#explorer">Trial summaries (421)</a>
       <a href="final_report_cn.html" class="lang-btn">中文版</a>
     </div>
   </div>
@@ -521,11 +519,11 @@ HTML_TEMPLATE_EN = r"""<!DOCTYPE html>
       <strong>(3) What all 421 real GPU measurements prove</strong> (charts first, followed by data interpretation, source-verified root causes, and honest limits).
     </p>
     <div class="team-bar">
-      <span><strong>Group 7:</strong> Ge Ziang (1155250515)</span>
-      <span>Xiong Xinzhuang (1155214758)</span>
-      <span>Ye Sing Sen (1155193967)</span>
-      <span>Yu Ching Hei (1155193237)</span>
-      <span>Zhou Zebang (1155273140)</span>
+      <span><strong>Group 7:</strong> Ge Ziang</span>
+      <span>Xiong Xinzhuang</span>
+      <span>Ye Sing Sen</span>
+      <span>Yu Ching Hei</span>
+      <span>Zhou Zebang</span>
     </div>
     <div class="kpi-grid">
       <div class="kpi-card">
@@ -674,7 +672,7 @@ HTML_TEMPLATE_EN = r"""<!DOCTYPE html>
       <h4>How Our Gateway Decides Which Request Runs Next</h4>
       <p>Whenever a GPU dispatch slot opens (<code>in_flight &lt; c</code>), our controller picks from ready queued turns in strict 4-tier priority order:</p>
       <ul>
-        <li><strong>Tier 1 (Starvation Guard):</strong> Any turn waiting ≥ <code>age_cap_s</code> goes immediately (oldest first) — directly bounding p95 tail latency.</li>
+        <li><strong>Tier 1 (Starvation Guard):</strong> Any turn waiting ≥ <code>age_cap_s</code> gets priority at the next free slot, oldest first. This is not a hard waiting-time bound.</li>
         <li><strong>Tier 2 (Warm Active Session):</strong> A returning turn whose session is already hot in the recent LRU window (weighted by prompt depth/FLOPs in Stage 4C).</li>
         <li><strong>Tier 3 (Warm Shared Prefix Group):</strong> A sibling session sharing a hot system/tool prefix.</li>
         <li><strong>Tier 4 (Cold Admission):</strong> Deep high-value prefixes first (when depth-weighted), else FCFS.</li>
@@ -848,8 +846,8 @@ HTML_TEMPLATE_EN = r"""<!DOCTYPE html>
 
 <!-- RAW DATA EXPLORER -->
 <section id="explorer">
-  <h2><span class="sec-tag">Evidence Appendix</span> Interactive Raw Data Explorer (All 421 Measured Runs) &amp; Reproducibility</h2>
-  <p class="sec-desc">Every single measured trial loaded directly from all 6 JSONL files: <code>stage1</code> (48), <code>stage2</code> (100), <code>stage3</code> (63), <code>stage4_probe</code> (6), <code>stage4b_diagnosis</code> (102), and <code>stage4c_evaluation</code> (102).</p>
+  <h2><span class="sec-tag">Evidence Appendix</span> Interactive Trial Summaries (All 421 Measured Runs) &amp; Reproducibility</h2>
+  <p class="sec-desc">These are the 421 rounded November records recovered from the original HTML, including failures. Charts use the archived aggregates. The full November JSONL files were lost. Separate December checks are in <code>results/verification/</code>.</p>
   <div class="filter-bar">
     <select id="raw-stage">
       <option value="all">All Stages — Track A + Track B (421 rows)</option>
@@ -864,20 +862,14 @@ HTML_TEMPLATE_EN = r"""<!DOCTYPE html>
     <span id="raw-count" style="font-size:0.84rem;color:var(--muted);font-weight:700;"></span>
   </div>
   <div class="scroll-table"><table id="raw-table"><thead><tr><th>Stage</th><th>Run ID</th><th>Workload / Scenario</th><th>Condition</th><th>Cache Pool</th><th>Key Measured Metrics</th><th class="num">Hit %</th><th class="num">Err</th><th>Status</th></tr></thead><tbody></tbody></table></div>
-  <h3>Reproducibility Commands (Isolated Repo-Local Environments, Zero Writes to <code>~/</code>)</h3>
-<pre><code># Track A (2024 · SGLang v0.1.5 + Llama-2-7B-Chat, 211 runs)
-source scripts/gpu/env.sh &amp;&amp; export HOME="$PROJECT_ROOT/.cache/home" CUDA_VISIBLE_DEVICES=1
-python3 -m unittest tests/test_stage1.py tests/test_stage2.py tests/test_stage3.py -v
-
-# Track B (2026 · SGLang 0.5.10.post1 + Qwen/Qwen3.5-9B, 210 runs)
-source scripts/gpu/env_modern.sh
-python3 -m unittest tests/test_stage4.py -v
-bash scripts/gpu/run_stage4.sh probe &amp;&amp; bash scripts/gpu/run_stage4.sh stage4b --skip-existing &amp;&amp; bash scripts/gpu/run_stage4.sh stage4c --repeats 3 --skip-existing
-python3 scripts/analysis/plot_stage4.py &amp;&amp; python3 scripts/analysis/build_final_html_report.py</code></pre>
+  <h3>Rebuild the archived report (GPU instructions in README.md)</h3>
+<pre><code>python3 scripts/analysis/archive.py
+python3 scripts/analysis/build_final_html_report.py
+python3 -m unittest discover -s tests -v</code></pre>
 </section>
 
 </main>
-<footer>CSCI5540 Machine Learning Systems (CUHK Fall 2026) · Group 7 · Self-Contained Offline Guide · Built Directly from 421 Real A100 Measurements</footer>
+<footer>CSCI5540 Machine Learning Systems (CUHK Fall 2026) · Group 7 · Self-Contained Offline Guide · 421 archived A100 trial summaries</footer>
 <script>__JS_EN__</script>
 </body>
 </html>
@@ -908,7 +900,7 @@ HTML_TEMPLATE_CN = r"""<!DOCTYPE html>
       <a href="#results-b" class="hi">3B. 2026 双池陷阱</a>
       <a href="#results-hi" class="hi">3C. HiCache与反转</a>
       <a href="#synthesis">4. 总结与答辩Q&amp;A</a>
-      <a href="#explorer">原始数据 (421)</a>
+      <a href="#explorer">实验摘要 (421)</a>
       <a href="final_report.html" class="lang-btn">English</a>
     </div>
   </div>
@@ -922,11 +914,11 @@ HTML_TEMPLATE_CN = r"""<!DOCTYPE html>
       本页面专为团队成员理清思路编写，严格按照 <strong>“1. 我们关注什么问题 → 2. 为此我们实现了什么 → 3. 实验图表、数据解析与论证”</strong> 展开，帮你彻底吃透每张图的来龙去脉与源码根因。
     </p>
     <div class="team-bar">
-      <span><strong>Group 7:</strong> Ge Ziang (1155250515)</span>
-      <span>Xiong Xinzhuang (1155214758)</span>
-      <span>Ye Sing Sen (1155193967)</span>
-      <span>Yu Ching Hei (1155193237)</span>
-      <span>Zhou Zebang (1155273140)</span>
+      <span><strong>Group 7:</strong> Ge Ziang</span>
+      <span>Xiong Xinzhuang</span>
+      <span>Ye Sing Sen</span>
+      <span>Yu Ching Hei</span>
+      <span>Zhou Zebang</span>
     </div>
     <div class="kpi-grid">
       <div class="kpi-card">
@@ -1066,7 +1058,7 @@ HTML_TEMPLATE_CN = r"""<!DOCTYPE html>
       <h4>一步步看懂：网关控制器如何调度每一条请求？</h4>
       <p>每当 GPU 腾出一个在途名额（<code>in_flight &lt; c</code>），我们的控制器严格按 4 级优先级从就绪队列挑请求：</p>
       <ul>
-        <li><strong>第 1 级（防饿死兜底）：</strong>排队时长达到 <code>age_cap_s</code> 的冷请求立刻放行（最早的先走）——直接锁死 p95 尾部上限。</li>
+        <li><strong>第 1 级（防饿死兜底）：</strong>等待达到 <code>age_cap_s</code> 的请求在下一个空位优先放行，等待最久的先走。该规则不能保证等待时间或 p95 的上限。</li>
         <li><strong>第 2 级（热会话续跑）：</strong>刚刚跑过上一轮、仍在近期 LRU 窗口的活跃会话（Stage 4C 加入提示词深度/FLOP 权重）。</li>
         <li><strong>第 3 级（同前缀兄弟组）：</strong>共享热门系统提示/工具定义的兄弟会话，顺带刷新共享前缀热度。</li>
         <li><strong>第 4 级（冷启动准入）：</strong>深度加权模式下优先高价值深会话，否则按 FCFS。</li>
@@ -1233,8 +1225,8 @@ HTML_TEMPLATE_CN = r"""<!DOCTYPE html>
 
 <!-- RAW EXPLORER -->
 <section id="explorer">
-  <h2><span class="sec-tag">实证附录</span> 全部 421 次原始实测数据浏览器 &amp; 复现命令</h2>
-  <p class="sec-desc">所有图表直接聚合自 6 份原始 JSONL：<code>stage1</code> (48), <code>stage2</code> (100), <code>stage3</code> (63), <code>stage4_probe</code> (6), <code>stage4b_diagnosis</code> (102), <code>stage4c_evaluation</code> (102)。</p>
+  <h2><span class="sec-tag">实证附录</span> 421 次实验的逐次摘要 &amp; 复现命令</h2>
+  <p class="sec-desc">以下为 11 月报告保留的 421 条逐次摘要，包括失败记录。图表使用当时归档的汇总统计，已遗失的原始 JSONL 无法从舍入值还原。12 月独立复测见 <code>results/verification/</code>。</p>
   <div class="filter-bar">
     <select id="raw-stage">
       <option value="all">全部阶段 — Track A + Track B (421 行)</option>
@@ -1249,16 +1241,10 @@ HTML_TEMPLATE_CN = r"""<!DOCTYPE html>
     <span id="raw-count" style="font-size:0.84rem;color:var(--muted);font-weight:700;"></span>
   </div>
   <div class="scroll-table"><table id="raw-table"><thead><tr><th>阶段</th><th>Run ID</th><th>场景 / 实验</th><th>条件 / 策略</th><th>缓存池</th><th>关键实测指标</th><th class="num">命中率</th><th class="num">错误</th><th>状态</th></tr></thead><tbody></tbody></table></div>
-  <h3>一键复现指南（双环境完全隔离，零写入 <code>~/</code>）</h3>
-<pre><code># Track A (2024 · SGLang v0.1.5 + Llama-2-7B-Chat, 211 runs)
-source scripts/gpu/env.sh &amp;&amp; export HOME="$PROJECT_ROOT/.cache/home" CUDA_VISIBLE_DEVICES=1
-python3 -m unittest tests/test_stage1.py tests/test_stage2.py tests/test_stage3.py -v
-
-# Track B (2026 · SGLang 0.5.10.post1 + Qwen/Qwen3.5-9B, 210 runs)
-source scripts/gpu/env_modern.sh
-python3 -m unittest tests/test_stage4.py -v
-bash scripts/gpu/run_stage4.sh probe &amp;&amp; bash scripts/gpu/run_stage4.sh stage4b --skip-existing &amp;&amp; bash scripts/gpu/run_stage4.sh stage4c --repeats 3 --skip-existing
-python3 scripts/analysis/plot_stage4.py &amp;&amp; python3 scripts/analysis/build_final_html_report.py</code></pre>
+  <h3>重新生成历史报告（GPU 运行步骤见 README.md）</h3>
+<pre><code>python3 scripts/analysis/archive.py
+python3 scripts/analysis/build_final_html_report.py
+python3 -m unittest discover -s tests -v</code></pre>
 </section>
 
 </main>
@@ -1648,18 +1634,45 @@ def _write_report(template: str, js_body: str, payload: dict, out_path: Path) ->
 
 
 def main() -> int:
+    import argparse
+    if __package__:
+        from .archive import load_archive
+    else:
+        from archive import load_archive
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--aggregate-rerun", action="store_true",
+                        help="Write statistics for a separate complete GPU rerun under results/plots/")
+    args = parser.parse_args()
+    if not args.aggregate_rerun:
+        data = load_archive()
+        _write_report(HTML_TEMPLATE_EN, JS_EN, data, OUT_HTML_EN)
+        for row in data["stage4b"]["mixed_depth"]:
+            row["label"] = row["label"].replace("Clean", "纯深度").replace("1K Noise", "1K噪声")
+        for row in data["stage4b"]["split_strategy"]:
+            row["experiment_label"] = row["experiment_label"].replace("Root+8 Branches", "根+8分支").replace("Shared Prefix", "共享前缀")
+        _write_report(HTML_TEMPLATE_CN, JS_CN, data, OUT_HTML_CN)
+        return 0
+
     s1, s2, s3 = _load_jsonl(RAW / "stage1.jsonl"), _load_jsonl(RAW / "stage2.jsonl"), _load_jsonl(RAW / "stage3.jsonl")
     s4a, s4b, s4c = _load_jsonl(RAW / "stage4_probe.jsonl"), _load_jsonl(RAW / "stage4b_diagnosis.jsonl"), _load_jsonl(RAW / "stage4c_evaluation.jsonl")
-    assert len(s1) == 48 and len(s2) == 100 and len(s3) == 63
-    assert len(s4a) == 6 and len(s4b) == 102 and len(s4c) == 102
+    if list(map(len, (s1, s2, s3, s4a, s4b, s4c))) != [48, 100, 63, 6, 102, 102]:
+        raise ValueError("The full six-stage matrix is required to aggregate a rerun.")
+
+    compact = compact_raw_rows(s1, s2, s3, s4a, s4b, s4c)
+    if {row["run_id"] for row in compact} != {row["run_id"] for row in load_archive()["raw"]}:
+        raise ValueError("Rerun IDs differ from the six-stage matrix. Check for missing or duplicate runs.")
 
     base = {
         "stage1": aggregate_stage1(s1), "stage2": aggregate_stage2(s2), "stage3": aggregate_stage3(s3),
         "stage4a": aggregate_stage4a(s4a), "stage4c": aggregate_stage4c(s4c),
-        "raw": compact_raw_rows(s1, s2, s3, s4a, s4b, s4c),
+        "raw": compact,
     }
-    _write_report(HTML_TEMPLATE_EN, JS_EN, {**base, "stage4b": aggregate_stage4b(s4b, lang="en")}, OUT_HTML_EN)
-    _write_report(HTML_TEMPLATE_CN, JS_CN, {**base, "stage4b": aggregate_stage4b(s4b, lang="cn")}, OUT_HTML_CN)
+    base["stage4b"] = aggregate_stage4b(s4b, lang="en")
+    out = ROOT / "results/plots/rerun.json"
+    out.parent.mkdir(exist_ok=True, parents=True)
+    out.write_text(json.dumps(base, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {out}")
     return 0
 
 
